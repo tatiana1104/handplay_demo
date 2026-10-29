@@ -8,10 +8,11 @@ import '../../domain/models/club_model.dart';
 
 /// Muestra los equipos y las personas relacionadas con un club oficial.
 class ClubDetailScreen extends StatelessWidget {
-  ClubDetailScreen({required this.club, super.key});
+  ClubDetailScreen({required this.club, super.key})
+    : _teamsStream = TeamRepository().watchAllApprovedPublicTeams();
 
   final ClubModel club;
-  final TeamRepository _teamRepository = TeamRepository();
+  final Stream<QuerySnapshot<Map<String, dynamic>>> _teamsStream;
 
   static String _normalizeName(String? value) => value == null
       ? ''
@@ -43,9 +44,9 @@ class ClubDetailScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(club.name)),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: _teamRepository.watchAllApprovedPublicTeams(),
+        stream: _teamsStream,
         builder: (context, snapshot) {
-          if (snapshot.hasError) {
+          if (snapshot.hasError && !snapshot.hasData) {
             return const Center(
               child: Text('No se pudo cargar la información del club.'),
             );
@@ -83,6 +84,14 @@ class ClubDetailScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
+              if (snapshot.hasError)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Mostrando la última información disponible. No se pudo actualizar desde el servidor.',
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ),
               DetailSummaryCard(
                 title: club.name,
                 subtitle: [

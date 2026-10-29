@@ -25,6 +25,8 @@ Consolidar los perfiles multirol, mejorar la navegación administrativa y estabi
 
 **Cómo se realizó:** Cada club abre una pantalla con equipos, jugadores y entrenadores. Las fichas enlazan con información resumida de las personas.
 
+La ficha del árbitro incluye sus datos y acreditaciones, más el conteo e historial de partidos que tiene asignados. El calendario de actividad se calcula a partir de los partidos públicos y detecta asignaciones por ID y alias multirol.
+
 ### 5. Estabilidad de formularios
 **Qué se realizó:** Se corrigió el assertion `_dependents.isEmpty` al guardar clubes y se eliminó el campo de club libre de la inscripción.
 
@@ -46,6 +48,7 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - Una cuenta puede combinar roles deportivos y administrativos sin perder las capacidades de administración.
 - `users` y `profile_directory` son privados; no se deben habilitar lecturas globales para resolver búsquedas por documento.
 - Los datos deportivos públicos se leen desde `public_teams`, una proyección separada de las inscripciones privadas.
+- Las consultas de grupo de `public_teams` tienen una regla de lectura recursiva explícita, ya que el detalle de clubes agrega equipos de distintos torneos.
 - El catálogo de clubes es la fuente de selección para nuevas inscripciones.
 - Los diálogos con formularios administran sus propios controladores para evitar ciclos de vida inválidos.
 - La navegación se adapta a usuarios anónimos, autenticados y administradores.

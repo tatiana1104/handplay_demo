@@ -5,6 +5,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/route_names.dart';
+import '../../../../shared/widgets/info_value_row.dart';
+import '../../../../shared/widgets/metric_tile.dart';
 
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_state.dart';
@@ -31,7 +33,11 @@ class _RefereesScreenState extends State<RefereesScreen> {
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
-    final isAdmin = authState is AuthAuthenticated && authState.user.roles.any((role) => role == 'admin' || role == 'admin_liga');
+    final isAdmin =
+        authState is AuthAuthenticated &&
+        authState.user.roles.any(
+          (role) => role == 'admin' || role == 'admin_liga',
+        );
     if (!isAdmin) {
       return Scaffold(
         appBar: AppBar(title: const Text('Listado de árbitros')),
@@ -40,65 +46,106 @@ class _RefereesScreenState extends State<RefereesScreen> {
           isAuthenticated: authState is AuthAuthenticated,
         ),
         body: const Center(
-          child: Text('El directorio de árbitros está disponible solo para la administración.'),
+          child: Text(
+            'El directorio de árbitros está disponible solo para la administración.',
+          ),
         ),
       );
     }
 
     final referees = FirebaseFirestore.instance
         .collection('users')
-        .where('roles', arrayContainsAny: const ['arbitro', 'árbitro', 'referee'])
+        .where(
+          'roles',
+          arrayContainsAny: const ['arbitro', 'árbitro', 'referee'],
+        )
         .snapshots();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Listado de árbitros'),
-        actions: isAdmin ? [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.icon(
-              onPressed: () => context.push(RouteNames.internal, extra: const NewRefereeScreen()),
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('Nuevo'),
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                visualDensity: VisualDensity.compact,
-              ),
-            ),
-          ),
-        ] : const [],
+        actions: isAdmin
+            ? [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: FilledButton.icon(
+                    onPressed: () => context.push(
+                      RouteNames.internal,
+                      extra: const NewRefereeScreen(),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Nuevo'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+                ),
+              ]
+            : const [],
       ),
       bottomNavigationBar: AppBottomNavigationBar(
         selectedIndex: 2,
-        isAuthenticated: authState is AuthAuthenticated,
+        isAuthenticated: true,
         isAdmin: isAdmin,
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: referees,
         builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('No se pudieron cargar los árbitros.'));
-          if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError)
+            return const Center(
+              child: Text('No se pudieron cargar los árbitros.'),
+            );
+          if (snapshot.connectionState == ConnectionState.waiting)
+            return const Center(child: CircularProgressIndicator());
           final rawDocs = snapshot.data?.docs ?? const [];
-          if (rawDocs.isEmpty) return const Center(child: Text('No hay árbitros registrados.'));
-          final uniqueByIdentity = <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
+          if (rawDocs.isEmpty)
+            return const Center(child: Text('No hay árbitros registrados.'));
+          final uniqueByIdentity =
+              <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
           for (final doc in rawDocs) {
             final data = doc.data();
-            final document = (data['document'] ?? data['documentNumber'] ?? '').toString().trim();
-            final email = (data['email'] ?? data['correo'] ?? '').toString().trim().toLowerCase();
-            final identity = document.isNotEmpty ? 'document:$document' : (email.isNotEmpty ? 'email:$email' : 'id:${doc.id}');
+            final document = (data['document'] ?? data['documentNumber'] ?? '')
+                .toString()
+                .trim();
+            final email = (data['email'] ?? data['correo'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            final identity = document.isNotEmpty
+                ? 'document:$document'
+                : (email.isNotEmpty ? 'email:$email' : 'id:${doc.id}');
             final previous = uniqueByIdentity[identity];
-            if (previous == null || _profileCompleteness(data) > _profileCompleteness(previous.data())) {
+            if (previous == null ||
+                _profileCompleteness(data) >
+                    _profileCompleteness(previous.data())) {
               uniqueByIdentity[identity] = doc;
             }
           }
           final docs = uniqueByIdentity.values.toList();
           final certifications = <String>{
             for (final doc in docs)
-              (doc.data()['accreditation'] ?? doc.data()['nivel'] ?? 'municipal').toString().trim().toLowerCase(),
+              (doc.data()['accreditation'] ??
+                      doc.data()['nivel'] ??
+                      'municipal')
+                  .toString()
+                  .trim()
+                  .toLowerCase(),
           }..removeWhere((value) => value.isEmpty);
           final visibleDocs = _selectedAccreditation == 'all'
               ? docs
-              : docs.where((doc) => (doc.data()['accreditation'] ?? doc.data()['nivel'] ?? 'municipal').toString().trim().toLowerCase() == _selectedAccreditation).toList();
+              : docs
+                    .where(
+                      (doc) =>
+                          (doc.data()['accreditation'] ??
+                                  doc.data()['nivel'] ??
+                                  'municipal')
+                              .toString()
+                              .trim()
+                              .toLowerCase() ==
+                          _selectedAccreditation,
+                    )
+                    .toList();
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             itemCount: visibleDocs.length + 1,
@@ -113,9 +160,12 @@ class _RefereesScreenState extends State<RefereesScreen> {
                     children: [
                       for (final option in options) ...[
                         _AccreditationFilterChip(
-                          label: option == 'all' ? 'Todas' : _accreditationLabel(option),
+                          label: option == 'all'
+                              ? 'Todas'
+                              : _accreditationLabel(option),
                           selected: _selectedAccreditation == option,
-                          onTap: () => setState(() => _selectedAccreditation = option),
+                          onTap: () =>
+                              setState(() => _selectedAccreditation = option),
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -124,12 +174,26 @@ class _RefereesScreenState extends State<RefereesScreen> {
                 );
               }
               final data = visibleDocs[index - 1].data();
-              final name = data['displayName']?.toString() ?? data['nombre']?.toString() ?? 'Árbitro sin nombre';
-              final accreditation = data['accreditation']?.toString() ?? data['nivel']?.toString() ?? 'municipal';
+              final name =
+                  data['displayName']?.toString() ??
+                  data['nombre']?.toString() ??
+                  'Árbitro sin nombre';
+              final accreditation =
+                  data['accreditation']?.toString() ??
+                  data['nivel']?.toString() ??
+                  'municipal';
               return Card(
                 child: ListTile(
-                  onTap: () => context.push(RouteNames.internal, extra: RefereeDetailScreen(refereeId: visibleDocs[index - 1].id, data: data)),
-                  leading: CircleAvatar(child: Text(name.substring(0, 1).toUpperCase())),
+                  onTap: () => context.push(
+                    RouteNames.internal,
+                    extra: RefereeDetailScreen(
+                      refereeId: visibleDocs[index - 1].id,
+                      data: data,
+                    ),
+                  ),
+                  leading: CircleAvatar(
+                    child: Text(name.substring(0, 1).toUpperCase()),
+                  ),
                   title: Text(name),
                   subtitle: Text(accreditation),
                   trailing: const Icon(Icons.chevron_right),
@@ -146,31 +210,35 @@ class _RefereesScreenState extends State<RefereesScreen> {
 /// ES: Cuenta campos útiles para elegir el perfil duplicado más completo.
 /// EN: Counts useful fields to select the most complete duplicate profile.
 int _profileCompleteness(Map<String, dynamic> data) => [
-      data['displayName'],
-      data['document'],
-      data['documentNumber'],
-      data['email'],
-      data['correo'],
-      data['phone'],
-      data['accreditation'],
-      data['category'],
-    ].where((value) => value != null && value.toString().trim().isNotEmpty).length;
+  data['displayName'],
+  data['document'],
+  data['documentNumber'],
+  data['email'],
+  data['correo'],
+  data['phone'],
+  data['accreditation'],
+  data['category'],
+].where((value) => value != null && value.toString().trim().isNotEmpty).length;
 
 /// ES: Convierte el identificador de acreditación en una etiqueta visible.
 /// EN: Converts an accreditation identifier into a display label.
 String _accreditationLabel(String value) => switch (value) {
-      'municipal' => 'Municipal',
-      'departamental' => 'Departamental',
-      'nacional' => 'Nacional',
-      _ => value[0].toUpperCase() + value.substring(1),
-    };
+  'municipal' => 'Municipal',
+  'departamental' => 'Departamental',
+  'nacional' => 'Nacional',
+  _ => value[0].toUpperCase() + value.substring(1),
+};
 
 /// ES: Opción visual para filtrar el directorio por acreditación.
 /// EN: Visual option for filtering the directory by accreditation.
 class _AccreditationFilterChip extends StatelessWidget {
   /// ES: Crea una opción de filtro con su acción de selección.
   /// EN: Creates a filter option with its selection callback.
-  const _AccreditationFilterChip({required this.label, required this.selected, required this.onTap});
+  const _AccreditationFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   final String label;
   final bool selected;
@@ -183,9 +251,15 @@ class _AccreditationFilterChip extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: selected ? colorScheme.primary.withValues(alpha: .22) : colorScheme.surfaceContainerHighest,
+        color: selected
+            ? colorScheme.primary.withValues(alpha: .22)
+            : colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: selected ? colorScheme.primary.withValues(alpha: .45) : colorScheme.outlineVariant.withValues(alpha: .5)),
+        border: Border.all(
+          color: selected
+              ? colorScheme.primary.withValues(alpha: .45)
+              : colorScheme.outlineVariant.withValues(alpha: .5),
+        ),
       ),
       child: Material(
         color: Colors.transparent,
@@ -197,7 +271,9 @@ class _AccreditationFilterChip extends StatelessWidget {
             child: Text(
               label,
               style: TextStyle(
-                color: selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                color: selected
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                 fontSize: 13,
               ),
@@ -214,7 +290,11 @@ class _AccreditationFilterChip extends StatelessWidget {
 class RefereeDetailScreen extends StatefulWidget {
   /// ES: Crea la ficha con el ID y datos actuales del árbitro.
   /// EN: Creates the profile with the referee's ID and current data.
-  const RefereeDetailScreen({required this.refereeId, required this.data, super.key});
+  const RefereeDetailScreen({
+    required this.refereeId,
+    required this.data,
+    super.key,
+  });
   final String refereeId;
   final Map<String, dynamic> data;
 
@@ -226,6 +306,7 @@ class RefereeDetailScreen extends StatefulWidget {
 
 class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   late String _level;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _matchesStream;
   bool _saving = false;
 
   /// ES: Inicializa el nivel desde los datos guardados del árbitro.
@@ -233,26 +314,23 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   @override
   void initState() {
     super.initState();
-    _level = widget.data['accreditation']?.toString() ?? widget.data['nivel']?.toString() ?? 'municipal';
-  }
-
-  /// ES: Devuelve los niveles acreditados hasta el nivel actual.
-  /// EN: Returns the accreditation levels covered by the current level.
-  List<String> get _levels {
-    final result = <String>['municipal'];
-    if (_level == 'departamental' || _level == 'nacional') result.add('departamental');
-    if (_level == 'nacional') result.add('nacional');
-    return result;
+    _level =
+        widget.data['accreditation']?.toString() ??
+        widget.data['nivel']?.toString() ??
+        'municipal';
+    _matchesStream = FirebaseFirestore.instance
+        .collectionGroup('matches')
+        .snapshots();
   }
 
   /// ES: Traduce el nivel interno a una etiqueta descriptiva.
   /// EN: Converts the internal level into a descriptive label.
   String _label(String value) => switch (value) {
-        'municipal' => 'Municipal (básico)',
-        'departamental' => 'Departamental (intermedio)',
-        'nacional' => 'Nacional (alto)',
-        _ => value,
-      };
+    'municipal' => 'Municipal (básico)',
+    'departamental' => 'Departamental (intermedio)',
+    'nacional' => 'Nacional (alto)',
+    _ => value,
+  };
 
   /// ES: Calcula el siguiente nivel de acreditación que puede añadirse.
   /// EN: Determines the next accreditation level that can be added.
@@ -282,12 +360,20 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
             labelText: 'Nivel disponible',
             border: OutlineInputBorder(),
           ),
-          items: [DropdownMenuItem(value: nextLevel, child: Text(_label(nextLevel)))],
+          items: [
+            DropdownMenuItem(value: nextLevel, child: Text(_label(nextLevel))),
+          ],
           onChanged: (value) => Navigator.of(dialogContext).pop(value),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(nextLevel), child: const Text('Continuar')),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(nextLevel),
+            child: const Text('Continuar'),
+          ),
         ],
       ),
     );
@@ -303,24 +389,43 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Eliminar rol de árbitro'),
-        content: const Text('Se eliminarán únicamente los datos y el rol de árbitro. Sus roles de jugador o entrenador no se modificarán.'),
+        content: const Text(
+          'Se eliminarán únicamente los datos y el rol de árbitro. Sus roles de jugador o entrenador no se modificarán.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Eliminar')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Eliminar'),
+          ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
 
     try {
-      final userRef = FirebaseFirestore.instance.collection('users').doc(widget.refereeId);
+      final userRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.refereeId);
       final snapshot = await userRef.get();
       final data = snapshot.data() ?? {};
-      final roles = (data['roles'] as List?)?.map((role) => role.toString().trim().toLowerCase()).toSet() ?? <String>{};
+      final roles =
+          (data['roles'] as List?)
+              ?.map((role) => role.toString().trim().toLowerCase())
+              .toSet() ??
+          <String>{};
       roles.removeAll({'arbitro', 'referee'});
       final primaryRole = data['rol']?.toString().trim().toLowerCase();
-      final nextPrimaryRole = primaryRole == 'arbitro' || primaryRole == 'referee'
-          ? (roles.contains('jugador') ? 'jugador' : roles.contains('entrenador') ? 'entrenador' : roles.firstOrNull)
+      final nextPrimaryRole =
+          primaryRole == 'arbitro' || primaryRole == 'referee'
+          ? (roles.contains('jugador')
+                ? 'jugador'
+                : roles.contains('entrenador')
+                ? 'entrenador'
+                : roles.firstOrNull)
           : primaryRole;
       await userRef.update({
         'roles': roles.toList(),
@@ -331,11 +436,20 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
         'nivel': FieldValue.delete(),
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Rol de árbitro eliminado sin afectar los demás roles.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Rol de árbitro eliminado sin afectar los demás roles.',
+            ),
+          ),
+        );
         context.pop();
       }
     } on FirebaseException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo eliminar: ${error.code}')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo eliminar: ${error.code}')),
+        );
     }
   }
 
@@ -344,13 +458,19 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   Future<void> _saveLevel() async {
     setState(() => _saving = true);
     try {
-      await FirebaseFirestore.instance.collection('users').doc(widget.refereeId).update({
-        'accreditation': _level,
-        'nivel': _level,
-      });
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nivel actualizado.')));
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(widget.refereeId)
+          .update({'accreditation': _level, 'nivel': _level});
+      if (mounted)
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Nivel actualizado.')));
     } on FirebaseException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo actualizar: ${error.code}')));
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo actualizar: ${error.code}')),
+        );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -360,18 +480,36 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   /// EN: Displays contact details, certifications, and admin actions.
   @override
   Widget build(BuildContext context) {
-    final name = widget.data['displayName']?.toString() ?? widget.data['nombre']?.toString() ?? 'Árbitro';
+    final name =
+        widget.data['displayName']?.toString() ??
+        widget.data['nombre']?.toString() ??
+        'Árbitro';
     final roles = [
-      ...(widget.data['roles'] is List ? List<dynamic>.from(widget.data['roles']) : <dynamic>[]),
+      ...(widget.data['roles'] is List
+          ? List<dynamic>.from(widget.data['roles'])
+          : <dynamic>[]),
       if (widget.data['rol'] != null) widget.data['rol'],
     ].map((role) => role.toString().toLowerCase()).toSet();
     final isPlayer = roles.contains('jugador') || roles.contains('player');
     final isCoach = roles.contains('entrenador') || roles.contains('coach');
-    final document = widget.data['document']?.toString() ?? widget.data['documentNumber']?.toString() ?? 'No registrado';
-    final email = widget.data['email']?.toString() ?? widget.data['correo']?.toString() ?? 'No registrado';
-    final phone = widget.data['phone']?.toString() ?? widget.data['telefono']?.toString() ?? 'No registrado';
+    final document =
+        widget.data['document']?.toString() ??
+        widget.data['documentNumber']?.toString() ??
+        'No registrado';
+    final email =
+        widget.data['email']?.toString() ??
+        widget.data['correo']?.toString() ??
+        'No registrado';
+    final phone =
+        widget.data['phone']?.toString() ??
+        widget.data['telefono']?.toString() ??
+        'No registrado';
     final authState = context.watch<AuthBloc>().state;
-    final isAdmin = authState is AuthAuthenticated && authState.user.roles.any((role) => role == 'admin' || role == 'admin_liga');
+    final isAdmin =
+        authState is AuthAuthenticated &&
+        authState.user.roles.any(
+          (role) => role == 'admin' || role == 'admin_liga',
+        );
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil del árbitro'),
@@ -389,63 +527,299 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
         isAuthenticated: authState is AuthAuthenticated,
         isAdmin: isAdmin,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          CircleAvatar(radius: 32, child: Text(name.substring(0, 1).toUpperCase())),
-          const SizedBox(height: 12),
-          Center(child: Text(name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
-          const SizedBox(height: 20),
-          Card(child: ListTile(title: const Text('Documento'), subtitle: Text(document))),
-          Card(child: ListTile(title: const Text('Correo'), subtitle: Text(email))),
-          Card(child: ListTile(title: const Text('Teléfono'), subtitle: Text(phone))),
-          const SizedBox(height: 20),
-          Row(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _matchesStream,
+        builder: (context, snapshot) {
+          final refereeIds = {
+            widget.refereeId,
+            if (widget.data['uid'] != null) widget.data['uid'].toString(),
+            if (widget.data['refereeId'] != null)
+              widget.data['refereeId'].toString(),
+          };
+          final matches =
+              snapshot.data?.docs
+                  .map((doc) => doc.data())
+                  .map(
+                    (data) =>
+                        (data: data, role: _refereeMatchRole(data, refereeIds)),
+                  )
+                  .where((entry) => entry.role != null)
+                  .toList() ??
+              const <({Map<String, dynamic> data, String? role})>[];
+          final completed = matches
+              .where((entry) => _isCompletedMatch(entry.data))
+              .toList();
+          final upcoming =
+              matches.where((entry) => !_isCompletedMatch(entry.data)).toList()
+                ..sort((a, b) {
+                  final aDate = _matchDate(a.data);
+                  final bDate = _matchDate(b.data);
+                  if (aDate == null) return 1;
+                  if (bDate == null) return -1;
+                  return aDate.compareTo(bDate);
+                });
+
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              24 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
-              Expanded(
-                child: Text(
-                  'Certificaciones',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ProfileHeader(
+                title: name,
+                color: Theme.of(context).colorScheme.primary,
+                subtitle: 'Árbitro · ${_label(_level)}',
+                chips: [
+                  if (isPlayer) 'Jugador',
+                  if (isCoach) 'Entrenador',
+                  'Acreditación ${_label(_level)}',
+                ],
+              ),
+              const SectionHeader('Actividad arbitral'),
+              if (snapshot.hasError && !snapshot.hasData)
+                Text(
+                  'No se pudieron cargar las estadísticas arbitrales.',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                )
+              else ...[
+                MetricGrid(
+                  children: [
+                    MetricTile(
+                      label: 'Partidos asignados',
+                      value: snapshot.hasData ? '${matches.length}' : '…',
+                      icon: Icons.sports,
+                    ),
+                    MetricTile(
+                      label: 'Finalizados',
+                      value: snapshot.hasData ? '${completed.length}' : '…',
+                      icon: Icons.event_available_outlined,
+                    ),
+                    MetricTile(
+                      label: 'Sin finalizar',
+                      value: snapshot.hasData ? '${upcoming.length}' : '…',
+                      icon: Icons.schedule_outlined,
+                    ),
+                  ],
+                ),
+                SectionHeader(
+                  'Partidos sin finalizar',
+                  trailing: upcoming.isEmpty ? null : '${upcoming.length}',
+                ),
+                if (!snapshot.hasData && !snapshot.hasError)
+                  const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: CircularProgressIndicator(),
+                    ),
+                  )
+                else if (snapshot.hasError && snapshot.hasData)
+                  Text(
+                    'Mostrando datos disponibles; no se pudieron actualizar.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  )
+                else if (upcoming.isEmpty)
+                  const EmptySection(
+                    icon: Icons.event_busy_outlined,
+                    message: 'No tiene partidos sin finalizar asignados.',
+                  )
+                else
+                  for (final entry in upcoming.take(10))
+                    _RefereeMatchTile(
+                      data: entry.data,
+                      role: entry.role ?? 'Oficial',
+                    ),
+                SectionHeader(
+                  'Historial arbitral',
+                  trailing: completed.isEmpty ? null : '${completed.length}',
+                ),
+                if (completed.isEmpty)
+                  const EmptySection(
+                    icon: Icons.history,
+                    message: 'Aún no tiene partidos finalizados registrados.',
+                  )
+                else
+                  for (final entry in completed.take(10))
+                    _RefereeMatchTile(
+                      data: entry.data,
+                      role: entry.role ?? 'Oficial',
+                    ),
+              ],
+              const SectionHeader('Datos personales'),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    InfoValueRow(label: 'Documento', value: document),
+                    InfoValueRow(label: 'Correo', value: email),
+                    InfoValueRow(label: 'Teléfono', value: phone),
+                  ],
                 ),
               ),
-              if (_nextLevel != null)
-                IconButton(
-                  tooltip: 'Habilitar ${_label(_nextLevel!)}',
-                  onPressed: _saving ? null : _selectNextLevel,
-                  icon: const Icon(Icons.add_circle_outline),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Certificaciones',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (_nextLevel != null)
+                    IconButton(
+                      tooltip: 'Habilitar ${_label(_nextLevel!)}',
+                      onPressed: _saving ? null : _selectNextLevel,
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                ],
+              ),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ListTile(
+                  dense: true,
+                  title: Text('Acreditación ${_label(_level)}'),
+                  trailing: Text(
+                    'Vigente',
+                    style: TextStyle(
+                      color: Colors.green.shade400,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              if (_level == 'departamental' || _level == 'nacional')
+                Card(
+                  margin: const EdgeInsets.only(top: 6),
+                  child: ListTile(
+                    dense: true,
+                    title: const Text('Acreditación Municipal (básico)'),
+                    trailing: Text(
+                      'Vigente',
+                      style: TextStyle(
+                        color: Colors.green.shade400,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              if (_level == 'nacional')
+                Card(
+                  margin: const EdgeInsets.only(top: 6),
+                  child: ListTile(
+                    dense: true,
+                    title: const Text(
+                      'Acreditación Departamental (intermedio)',
+                    ),
+                    trailing: Text(
+                      'Vigente',
+                      style: TextStyle(
+                        color: Colors.green.shade400,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
             ],
-          ),
-          Card(
-            margin: EdgeInsets.zero,
-            child: ListTile(
-              dense: true,
-              title: Text('Acreditación ${_label(_level)}'),
-              trailing: Text('Vigente', style: TextStyle(color: Colors.green.shade400, fontWeight: FontWeight.w600)),
-            ),
-          ),
-          if (_level == 'departamental' || _level == 'nacional')
-            Card(
-              margin: const EdgeInsets.only(top: 6),
-              child: ListTile(
-                dense: true,
-                title: const Text('Acreditación Municipal (básico)'),
-                trailing: Text('Vigente', style: TextStyle(color: Colors.green.shade400, fontWeight: FontWeight.w600)),
-              ),
-            ),
-          if (_level == 'nacional')
-            Card(
-              margin: const EdgeInsets.only(top: 6),
-              child: ListTile(
-                dense: true,
-                title: const Text('Acreditación Departamental (intermedio)'),
-                trailing: Text('Vigente', style: TextStyle(color: Colors.green.shade400, fontWeight: FontWeight.w600)),
-              ),
-            ),
-        ],
+          );
+        },
       ),
     );
   }
+}
+
+String? _refereeMatchRole(Map<String, dynamic> match, Set<String> refereeIds) {
+  const assignments = <(String, String)>[
+    ('refereeOne', 'Árbitro de campo 1'),
+    ('refereeTwo', 'Árbitro de campo 2'),
+    ('timekeeper', 'Cronometrista'),
+    ('scorer', 'Anotador'),
+  ];
+
+  for (final (field, label) in assignments) {
+    final assignedIds = <String>{
+      if (match[field] != null) match[field].toString(),
+      if (match['${field}Ids'] is List)
+        ...(match['${field}Ids'] as List).map((id) => id.toString()),
+    };
+    if (assignedIds.intersection(refereeIds).isNotEmpty) return label;
+  }
+
+  final officialIds = match['officialIds'];
+  if (officialIds is List &&
+      officialIds.map((id) => id.toString()).any(refereeIds.contains)) {
+    return 'Oficial del partido';
+  }
+  return null;
+}
+
+bool _isCompletedMatch(Map<String, dynamic> match) {
+  final status = (match['status'] ?? '').toString().trim().toLowerCase();
+  return {'finished', 'finalizado', 'finalizada', 'completed'}.contains(status);
+}
+
+DateTime? _matchDate(Map<String, dynamic> match) {
+  final value = match['scheduledAt'] ?? match['date'] ?? match['fecha'];
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  return null;
+}
+
+class _RefereeMatchTile extends StatelessWidget {
+  const _RefereeMatchTile({required this.data, required this.role});
+
+  final Map<String, dynamic> data;
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    final home = _matchText(data, [
+      'homeTeamName',
+      'localName',
+      'homeTeam',
+      'local',
+    ]);
+    final away = _matchText(data, [
+      'awayTeamName',
+      'visitorName',
+      'awayTeam',
+      'visitante',
+    ]);
+    final date = _matchDate(data);
+    final dateLabel = date == null
+        ? 'Fecha por definir'
+        : '${date.toLocal()}'.substring(0, 16);
+    final venue = _matchText(data, ['venue', 'sede', 'cancha']);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.sports_handball)),
+        title: Text(
+          '$home vs $away',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          [role, dateLabel, if (venue.isNotEmpty) venue].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    );
+  }
+}
+
+String _matchText(Map<String, dynamic> data, List<String> fields) {
+  for (final field in fields) {
+    final value = data[field]?.toString().trim() ?? '';
+    if (value.isNotEmpty) return value;
+  }
+  return 'Por definir';
 }
 
 /// ES: Vista de datos básicos de un perfil asociado a un rol.
@@ -461,20 +835,46 @@ class RoleProfileScreen extends StatelessWidget {
   /// EN: Builds the profile with name and contact details.
   @override
   Widget build(BuildContext context) {
-    final name = data['displayName']?.toString() ?? data['nombre']?.toString() ?? 'Usuario';
-    final email = data['email']?.toString() ?? data['correo']?.toString() ?? 'No registrado';
-    final phone = data['phone']?.toString() ?? data['telefono']?.toString() ?? 'No registrado';
+    final name =
+        data['displayName']?.toString() ??
+        data['nombre']?.toString() ??
+        'Usuario';
+    final email =
+        data['email']?.toString() ??
+        data['correo']?.toString() ??
+        'No registrado';
+    final phone =
+        data['phone']?.toString() ??
+        data['telefono']?.toString() ??
+        'No registrado';
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          CircleAvatar(radius: 34, child: Text(name.substring(0, 1).toUpperCase())),
+          CircleAvatar(
+            radius: 34,
+            child: Text(name.substring(0, 1).toUpperCase()),
+          ),
           const SizedBox(height: 12),
-          Center(child: Text(name, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+          Center(
+            child: Text(
+              name,
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
           const SizedBox(height: 20),
-          Card(child: ListTile(title: const Text('Correo'), subtitle: Text(email))),
-          Card(child: ListTile(title: const Text('Teléfono'), subtitle: Text(phone))),
+          Card(
+            child: ListTile(title: const Text('Correo'), subtitle: Text(email)),
+          ),
+          Card(
+            child: ListTile(
+              title: const Text('Teléfono'),
+              subtitle: Text(phone),
+            ),
+          ),
         ],
       ),
     );
@@ -510,7 +910,9 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
   /// EN: Limits available levels based on existing accreditation.
   List<String> get _availableAccreditations {
     final levels = <String>['municipal'];
-    if (_userRef != null || _existingAccreditation == 'departamental' || _existingAccreditation == 'nacional') {
+    if (_userRef != null ||
+        _existingAccreditation == 'departamental' ||
+        _existingAccreditation == 'nacional') {
       levels.add('departamental');
     }
     if (_existingAccreditation == 'nacional') levels.add('nacional');
@@ -543,7 +945,13 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
       QueryDocumentSnapshot<Map<String, dynamic>>? match;
       for (final doc in sources) {
         final data = doc.data();
-        final value = (data['document'] ?? data['documentNumber'] ?? data['numeroDocumento'] ?? data['cedula'])?.toString().trim();
+        final value =
+            (data['document'] ??
+                    data['documentNumber'] ??
+                    data['numeroDocumento'] ??
+                    data['cedula'])
+                ?.toString()
+                .trim();
         if (value == document) {
           match = doc;
           break;
@@ -560,18 +968,33 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
           _accreditation = 'municipal';
           _existingAccreditation = 'municipal';
         });
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No existe un usuario. Puedes completar el formulario para registrarlo.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No existe un usuario. Puedes completar el formulario para registrarlo.',
+            ),
+          ),
+        );
         return;
       }
       final data = match.data();
       setState(() {
         _searched = true;
         _userRef = match!.reference;
-        _name.text = data['displayName']?.toString() ?? data['nombre']?.toString() ?? '';
-        _email.text = data['email']?.toString() ?? data['correo']?.toString() ?? '';
-        _phone.text = data['phone']?.toString() ?? data['telefono']?.toString() ?? '';
-        final savedLevel = data['accreditation']?.toString() ?? data['nivel']?.toString() ?? 'municipal';
-        _existingAccreditation = ['municipal', 'departamental', 'nacional'].contains(savedLevel) ? savedLevel : 'municipal';
+        _name.text =
+            data['displayName']?.toString() ?? data['nombre']?.toString() ?? '';
+        _email.text =
+            data['email']?.toString() ?? data['correo']?.toString() ?? '';
+        _phone.text =
+            data['phone']?.toString() ?? data['telefono']?.toString() ?? '';
+        final savedLevel =
+            data['accreditation']?.toString() ??
+            data['nivel']?.toString() ??
+            'municipal';
+        _existingAccreditation =
+            ['municipal', 'departamental', 'nacional'].contains(savedLevel)
+            ? savedLevel
+            : 'municipal';
         _accreditation = _existingAccreditation;
       });
     } finally {
@@ -611,18 +1034,25 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
       final batch = FirebaseFirestore.instance.batch();
       for (final doc in matchedDocs.values) {
         final existingData = doc.data() ?? <String, dynamic>{};
-        final roles = (existingData['roles'] as List?)
+        final roles =
+            (existingData['roles'] as List?)
                 ?.map((role) => role.toString().trim().toLowerCase())
                 .where((role) => role.isNotEmpty)
                 .toSet() ??
             <String>{};
-        final primaryRole = existingData['rol']?.toString().trim().toLowerCase();
-        if (primaryRole != null && primaryRole.isNotEmpty) roles.add(primaryRole);
+        final primaryRole = existingData['rol']
+            ?.toString()
+            .trim()
+            .toLowerCase();
+        if (primaryRole != null && primaryRole.isNotEmpty)
+          roles.add(primaryRole);
         roles.add('arbitro');
         batch.set(doc.reference, {
           'uid': existingData['uid'] ?? doc.id,
           'rol': FieldValue.delete(),
-          'displayName': _name.text.trim().isNotEmpty ? _name.text.trim() : (existingData['displayName'] ?? ''),
+          'displayName': _name.text.trim().isNotEmpty
+              ? _name.text.trim()
+              : (existingData['displayName'] ?? ''),
           'email': email,
           'phone': _phone.text.trim(),
           'document': documentNumber,
@@ -638,7 +1068,9 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
     } on FirebaseException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo guardar el árbitro: ${error.code}')),
+          SnackBar(
+            content: Text('No se pudo guardar el árbitro: ${error.code}'),
+          ),
         );
       }
     } finally {
@@ -649,53 +1081,121 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
   /// ES: Convierte el nivel de acreditación en su etiqueta legible.
   /// EN: Converts an accreditation level into its readable label.
   String _levelLabel(String level) => switch (level) {
-        'municipal' => 'Municipal (básico)',
-        'departamental' => 'Departamental (intermedio)',
-        'nacional' => 'Nacional (alto)',
-        _ => level,
-      };
+    'municipal' => 'Municipal (básico)',
+    'departamental' => 'Departamental (intermedio)',
+    'nacional' => 'Nacional (alto)',
+    _ => level,
+  };
 
   /// ES: Construye los campos de búsqueda, perfil y acreditación.
   /// EN: Builds the search, profile, and accreditation form fields.
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Nuevo árbitro')),
-        body: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              TextFormField(controller: _document, decoration: const InputDecoration(labelText: 'Número de documento', suffixIcon: Icon(Icons.search), border: OutlineInputBorder()), keyboardType: TextInputType.number, inputFormatters: [FilteringTextInputFormatter.digitsOnly], onFieldSubmitted: (_) => _findByDocument(), validator: (value) => value == null || value.trim().isEmpty ? 'Ingresa el documento' : null),
-              const SizedBox(height: 12),
-              FilledButton.icon(onPressed: _loading ? null : _findByDocument, icon: const Icon(Icons.search), label: const Text('Buscar usuario')),
-              const SizedBox(height: 20),
-              TextFormField(controller: _name, enabled: _searched, decoration: const InputDecoration(labelText: 'Nombre', border: OutlineInputBorder()), validator: (value) => value == null || value.trim().isEmpty ? 'Campo requerido' : null),
-              const SizedBox(height: 12),
-              TextFormField(controller: _email, enabled: _searched, decoration: const InputDecoration(labelText: 'Correo', border: OutlineInputBorder()), keyboardType: TextInputType.emailAddress),
-              const SizedBox(height: 12),
-              TextFormField(controller: _phone, enabled: _searched, decoration: const InputDecoration(labelText: 'Número de teléfono', border: OutlineInputBorder()), keyboardType: TextInputType.phone),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                value: _availableAccreditations.contains(_accreditation) ? _accreditation : _availableAccreditations.first,
-                decoration: const InputDecoration(
-                  labelText: 'Acreditación o nivel',
-                  hintText: 'Selecciona el nivel del árbitro',
-                  prefixIcon: Icon(Icons.workspace_premium_outlined),
-                  border: OutlineInputBorder(),
-                ),
-                isExpanded: true,
-                icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                items: _availableAccreditations.map((level) => DropdownMenuItem(value: level, child: Text(_levelLabel(level)))).toList(),
-                onChanged: _searched ? (value) => setState(() => _accreditation = value ?? 'municipal') : null,
-              ),
-              const SizedBox(height: 8),
-              Text('Municipal: básico. Departamental: requiere municipal. Nacional: requiere departamental.', style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 20),
-              if (!_searched) const Text('Busca por documento para cargar los datos existentes o registrar un árbitro nuevo.'),
-              if (_searched && _userRef == null) const Text('Documento no encontrado. Completa los datos para crear el registro del árbitro.'),
-              FilledButton.icon(onPressed: _loading || !_searched ? null : _save, icon: const Icon(Icons.save_outlined), label: Text(_loading ? 'Guardando...' : 'Guardar árbitro')),
-            ],
+    appBar: AppBar(title: const Text('Nuevo árbitro')),
+    body: Form(
+      key: _formKey,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextFormField(
+            controller: _document,
+            decoration: const InputDecoration(
+              labelText: 'Número de documento',
+              suffixIcon: Icon(Icons.search),
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onFieldSubmitted: (_) => _findByDocument(),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Ingresa el documento'
+                : null,
           ),
-        ),
-      );
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _loading ? null : _findByDocument,
+            icon: const Icon(Icons.search),
+            label: const Text('Buscar usuario'),
+          ),
+          const SizedBox(height: 20),
+          TextFormField(
+            controller: _name,
+            enabled: _searched,
+            decoration: const InputDecoration(
+              labelText: 'Nombre',
+              border: OutlineInputBorder(),
+            ),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? 'Campo requerido'
+                : null,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _email,
+            enabled: _searched,
+            decoration: const InputDecoration(
+              labelText: 'Correo',
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _phone,
+            enabled: _searched,
+            decoration: const InputDecoration(
+              labelText: 'Número de teléfono',
+              border: OutlineInputBorder(),
+            ),
+            keyboardType: TextInputType.phone,
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _availableAccreditations.contains(_accreditation)
+                ? _accreditation
+                : _availableAccreditations.first,
+            decoration: const InputDecoration(
+              labelText: 'Acreditación o nivel',
+              hintText: 'Selecciona el nivel del árbitro',
+              prefixIcon: Icon(Icons.workspace_premium_outlined),
+              border: OutlineInputBorder(),
+            ),
+            isExpanded: true,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            items: _availableAccreditations
+                .map(
+                  (level) => DropdownMenuItem(
+                    value: level,
+                    child: Text(_levelLabel(level)),
+                  ),
+                )
+                .toList(),
+            onChanged: _searched
+                ? (value) =>
+                      setState(() => _accreditation = value ?? 'municipal')
+                : null,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Municipal: básico. Departamental: requiere municipal. Nacional: requiere departamental.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 20),
+          if (!_searched)
+            const Text(
+              'Busca por documento para cargar los datos existentes o registrar un árbitro nuevo.',
+            ),
+          if (_searched && _userRef == null)
+            const Text(
+              'Documento no encontrado. Completa los datos para crear el registro del árbitro.',
+            ),
+          FilledButton.icon(
+            onPressed: _loading || !_searched ? null : _save,
+            icon: const Icon(Icons.save_outlined),
+            label: Text(_loading ? 'Guardando...' : 'Guardar árbitro'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

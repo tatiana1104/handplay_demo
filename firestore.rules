@@ -242,6 +242,12 @@ service cloud.firestore {
       allow read: if true;
     }
 
+    // Las consultas collectionGroup deben autorizar explícitamente el grupo.
+    // Solo se exponen resúmenes deportivos ya sanitizados.
+    match /{path=**}/public_teams/{teamId} {
+      allow read: if true;
+    }
+
     // Mantiene compatibilidad con la colección raíz creada en Firebase Console.
     match /teams/{teamId} {
       allow read: if signedIn();
