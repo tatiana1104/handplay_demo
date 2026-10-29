@@ -39,7 +39,7 @@ Construir el flujo principal para crear torneos, permitir la inscripción públi
 
 **Cómo se realizó:** Las inscripciones contienen datos de contacto y jugadores y solo se leen por administración o por la cuenta de entrenador vinculada. `public_teams` publica un resumen deportivo aprobado que excluye documentos y contactos personales. `users` y `profile_directory` no son directorios públicos.
 
-Las pantallas de clubes y equipos leen únicamente `public_teams`. Para recuperar aprobaciones históricas que no tengan proyección, la administración del torneo puede usar «Sincronizar equipos aprobados» en la lista de equipos; la función verifica el rol o la propiedad del torneo y copia solo los campos deportivos permitidos.
+Las pantallas de clubes y equipos leen únicamente `public_teams`. Para recuperar aprobaciones históricas que no tengan proyección, la administración del torneo puede usar «Sincronizar equipos aprobados» en la lista de equipos. La app consulta solo inscripciones aprobadas y escribe una proyección con campos deportivos permitidos; las reglas de Firestore limitan ambas operaciones a quien administra el torneo.
 
 ## Resultado
 El administrador puede publicar un torneo, recibir inscripciones, revisar solicitudes y convertir las aprobadas en equipos utilizables por el resto de la aplicación.

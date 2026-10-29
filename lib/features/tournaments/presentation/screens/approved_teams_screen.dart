@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -113,21 +112,68 @@ class ApprovedTeamsScreen extends StatelessWidget {
 
   Future<void> _backfillApprovedTeams(BuildContext context) async {
     try {
-      final result = await FirebaseFunctions.instance
-          .httpsCallable('backfillApprovedPublicTeams')
-          .call<Map<String, dynamic>>({'tournamentId': tournament.id});
+      final tournamentRef = FirebaseFirestore.instance
+          .collection('tournaments')
+          .doc(tournament.id);
+      final registrations = await tournamentRef
+          .collection('registrations')
+          .where('status', isEqualTo: 'approved')
+          .get();
+      var syncedCount = 0;
+      for (var start = 0; start < registrations.docs.length; start += 400) {
+        final batch = FirebaseFirestore.instance.batch();
+        final end = start + 400 < registrations.docs.length
+            ? start + 400
+            : registrations.docs.length;
+        for (final registration in registrations.docs.sublist(start, end)) {
+          final data = registration.data();
+          final rawPlayers = data['players'];
+          final players = rawPlayers is List
+              ? rawPlayers.whereType<Map>().map((player) {
+                  final playerData = Map<String, dynamic>.from(player);
+                  return <String, dynamic>{
+                    for (final field in [
+                      'name',
+                      'number',
+                      'position',
+                      'gender',
+                      'club',
+                    ])
+                      if (playerData[field] != null) field: playerData[field],
+                  };
+                }).toList()
+              : <Map<String, dynamic>>[];
+          batch.set(
+            tournamentRef.collection('public_teams').doc(registration.id),
+            {
+              'registrationId': registration.id,
+              'teamName': data['teamName']?.toString() ?? '',
+              'clubName': data['clubName']?.toString() ?? '',
+              'clubs': data['clubs'] is List ? data['clubs'] : const [],
+              'category': data['category'],
+              'uniformColor': data['uniformColor'],
+              'playerCount': players.length,
+              'players': players,
+              'status': 'approved',
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+          );
+        }
+        await batch.commit();
+        syncedCount += end - start;
+      }
+
       if (!context.mounted) return;
-      final count = result.data['syncedCount'] as int? ?? 0;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            count == 0
+            syncedCount == 0
                 ? 'No había equipos aprobados pendientes de sincronización.'
-                : 'Se sincronizaron $count equipos aprobados.',
+                : 'Se sincronizaron $syncedCount equipos aprobados.',
           ),
         ),
       );
-    } on FirebaseFunctionsException catch (error) {
+    } on FirebaseException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
