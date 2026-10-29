@@ -299,26 +299,35 @@ Las reglas viven en:
 firestore.rules
 ```
 
-La función administrativa reconoce los custom claims:
+Las reglas de Firestore reconocen custom claims individuales o roles múltiples:
 
 ```text
 rol: admin
 rol: admin_liga
+roles: [admin_liga, arbitro]
 ```
 
 Las reglas protegen:
 
-- Perfiles propios en `users`.
-- Torneos según propietario o participante.
-- Equipos según propietario del torneo o administrador.
-- Partidos según administrador, participante, árbitro asignado.
-- Escrituras administrativas mediante custom claims.
+- Perfiles en `users` y `profile_directory`: propietario o administración.
+- Inscripciones: administración del torneo o entrenador vinculado.
+- Resúmenes deportivos aprobados en `public_teams`, separados de los datos privados.
+- Partidos: lectura según administración, participación u oficial asignado; creación y eliminación por administración.
+- Actualizaciones de partido por oficiales asignados limitadas a campos operativos permitidos.
 
-Despliega desde la raíz del proyecto. En PowerShell se recomienda usar comillas:
+Valida primero la sintaxis localmente con el emulador desde la raíz del proyecto:
 
 ```powershell
-firebase deploy --only "firestore:rules" --project handplaydemo
+firebase emulators:exec --only firestore --project demo-handplay "echo Firestore rules loaded"
 ```
+
+Cuando la validación sea correcta, despliega las reglas al proyecto configurado:
+
+```powershell
+firebase deploy --only firestore:rules --project handplaydemo
+```
+
+En Firestore Rules, evita usar palabras reservadas del lenguaje (por ejemplo, `match`) como nombres de parámetros de funciones; el emulador detecta errores de compilación antes del despliegue.
 
 ## 12. Usuario administrador
 

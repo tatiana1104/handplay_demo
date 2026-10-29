@@ -34,6 +34,8 @@ Registrar el desarrollo del partido en tiempo real y convertir sus eventos aprob
 
 Los partidos creados automáticamente por fases usan `homeTeamId` y `awayTeamId`; el formulario de edición ahora reconoce esos identificadores y conserva `jornada`, `round` y `leg` al guardar fecha, sede y oficiales.
 
+`MatchModel` convierte tanto los partidos generados como los registros anteriores: acepta `phase` numérico o textual, `round` o `jornada`, y fecha en `scheduledAt`, `date` o `fecha`. Las pruebas cubren la conversión de fases y fechas de Firestore para que el calendario y las pantallas de partido no pierdan esos datos.
+
 ## Resultado
 El partido queda registrado de forma auditable y las estadísticas se generan únicamente con información aprobada.
 

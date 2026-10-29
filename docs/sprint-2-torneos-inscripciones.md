@@ -27,17 +27,17 @@ Construir el flujo principal para crear torneos, permitir la inscripción públi
 ### 2. Inscripción de equipos
 **Qué se realizó:** Se creó el formulario público para registrar equipos, club, uniforme, entrenador y jugadores.
 
-**Cómo se realizó:** El formulario valida campos obligatorios, categorías, colores de uniforme, números de camiseta y límites de jugadores. El correo solicitado pertenece al club y se guarda como `clubEmail`; los datos del entrenador se solicitan por separado.
+**Cómo se realizó:** El formulario valida campos obligatorios, categorías, colores de uniforme, números de camiseta y límites de jugadores. Guarda por separado el correo del club (`clubEmail`) y el correo de cuenta del entrenador (`coachEmail`); no deben intercambiarse.
 
 ### 3. Solicitudes pendientes
 **Qué se realizó:** Se agregó la bandeja administrativa para revisar, aprobar, rechazar, editar y reenviar solicitudes.
 
 **Cómo se realizó:** Cada inscripción se almacena en la subcolección del torneo con su estado. Las acciones administrativas actualizan el estado y registran el motivo cuando corresponde.
 
-### 4. Equipos y perfiles durante la inscripción
-**Qué se realizó:** Se permitió reutilizar perfiles existentes y crear perfiles buscables para jugadores y entrenadores.
+### 4. Proyección pública y privacidad
+**Qué se realizó:** Se separaron los datos de inscripción privada de los datos deportivos que necesitan las pantallas públicas.
 
-**Cómo se realizó:** La búsqueda utiliza documento, nombre y datos normalizados. Los jugadores pueden inscribirse sin correo; posteriormente, al crear una cuenta, el documento permite vincular el perfil existente al nuevo UID.
+**Cómo se realizó:** Las inscripciones contienen datos de contacto y jugadores y solo se leen por administración o por la cuenta de entrenador vinculada. `public_teams` publica un resumen deportivo aprobado que excluye documentos y contactos personales. `users` y `profile_directory` no son directorios públicos.
 
 ## Resultado
 El administrador puede publicar un torneo, recibir inscripciones, revisar solicitudes y convertir las aprobadas en equipos utilizables por el resto de la aplicación.
@@ -53,8 +53,9 @@ Administrador crea torneo → publica inscripción → club registra equipo
 ## Datos y seguridad
 
 - El torneo controla `publicRegistration`, fechas, categorías, ramas y límites.
-- La solicitud conserva el correo del club como `clubEmail`; no se usa como correo del entrenador.
+- La solicitud conserva de forma independiente el correo del club (`clubEmail`) y el correo del entrenador (`coachEmail`).
 - Las inscripciones se consultan dentro del torneo y se filtran por `status`.
+- Las vistas públicas leen el resumen sanitizado en `public_teams`, no la solicitud privada.
 - Las operaciones administrativas comprueban el rol antes de modificar estados.
 - Las reglas validan campos obligatorios y evitan que una inscripción pública se cree en un torneo cerrado.
 
@@ -63,7 +64,7 @@ Administrador crea torneo → publica inscripción → club registra equipo
 - Un usuario puede consultar torneos públicos sin iniciar sesión.
 - Un club puede enviar una solicitud con jugadores válidos y datos de contacto.
 - El administrador puede aprobar o rechazar con trazabilidad.
-- Un equipo aprobado aparece en los módulos que consumen participantes.
+- Un equipo aprobado aparece en los módulos que consumen participantes mediante su proyección pública.
 
 ## Evidencia técnica
 - `lib/features/tournaments/`
@@ -87,13 +88,14 @@ Continuar con árbitros, calendario, partidos y automatización de fases del tor
 - Formatos todos-contra-todos y por grupos.
 - Fecha final opcional y validación de fechas de inicio y cierre.
 - Inscripción pública sin cuenta y flujo alternativo con sesión de entrenador.
-- Correo solicitado como `clubEmail`, ubicado dentro de los datos del equipo.
+- Correos diferenciados: `clubEmail` para el club y `coachEmail` para la cuenta del entrenador.
 - Entrenador opcionalmente inscrito también como jugador sin perder sus roles.
 - Validación de documentos repetidos, género, posiciones y dorsales del 1 al 99.
 - Clubes y jugadores seleccionados desde catálogos para evitar discrepancias de escritura libre.
 - Advertencias de similitud por nombre, documento, uniforme y color.
 - Rechazo con motivo visible, edición de la misma solicitud y reenvío a `pending`.
 - Equipos aprobados consultables con entrenador, plantilla, métricas y perfil individual.
+- El formulario de rechazo restaura los datos originales y reenvía la solicitud existente sin cambiar su identidad.
 
 ## Modelo de persistencia
 
@@ -101,20 +103,21 @@ Continuar con árbitros, calendario, partidos y automatización de fases del tor
 tournaments/{tournamentId}
 ├── registrations/{registrationId}
 ├── teams/{teamId}
+├── public_teams/{registrationId}
 └── matches/{matchId}
 
 users/{uid}
-profile_directory/{document}
+profile_directory/{profileId}
 teams/{teamId}
 ```
 
-Las solicitudes aprobadas alimentan el contador y la lista pública de equipos; la colección `teams` funciona como índice auxiliar. Las reglas permiten leer información pública aprobada, pero mantienen protegidas las solicitudes pendientes y rechazadas.
+Las solicitudes aprobadas alimentan una proyección pública en `public_teams`; la colección `teams` funciona como índice privado auxiliar. Las reglas protegen los datos personales de todas las solicitudes, no solo las pendientes y rechazadas.
 
 ## Incidencias y soluciones
 
 - Se deshabilitó temporalmente el logo del equipo hasta contar con almacenamiento configurado.
 - Se eliminó el campo de club libre y se usó el catálogo oficial.
-- Se corrigió el correo para que pertenezca al club y no se use para invitar o vincular al entrenador.
+- Se separaron el correo institucional del club y el correo de cuenta del entrenador para evitar usar uno como el otro.
 - Se respetó el área segura inferior del dispositivo en el botón de envío.
 - Se mantuvo la colección de equipos existente como compatibilidad con datos previos.
 - La edición del club se realiza en pantalla completa desplazable; la colección `clubs` guarda el correo oficial, el documento y correo del entrenador y el documento y correo del asistente; el administrador puede buscar ambas personas por documento y actualizar la asignación. en `email` y el detalle del club lo muestra aunque aún no existan equipos; al crear o actualizar el club se crea o actualiza automáticamente un perfil en `users/club_<emailKey>` y `profile_directory/club_<emailKey>`.

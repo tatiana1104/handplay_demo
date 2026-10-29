@@ -36,4 +36,18 @@ flowchart LR
 | Aprobar y bloquear planilla | Sí | Sí | No | No | Sí |
 | Crear cruces de fase 2 | Sí | Sí | No | No | No |
 
-La matriz es una guía funcional; la autorización definitiva se aplica en la ruta, el servicio y las reglas de Firestore.
+Una cuenta puede tener más de un rol. Las acciones administrativas están disponibles si la sesión tiene `admin` o `admin_liga`, incluso cuando también tiene roles de jugador, entrenador o árbitro. El enrutador, los controles de pantalla y las reglas usan la misma autorización; la regla de Firestore es la protección definitiva.
+
+## Límites de acceso a datos
+
+- `users/{uid}` y `profile_directory/{profileId}`: lectura del propietario o de administración; no son directorios públicos para búsquedas por documento.
+- `tournaments/{tournamentId}/registrations/{registrationId}`: lectura por administración del torneo o entrenador vinculado a esa solicitud. Los reenvíos conservan el vínculo al correo del entrenador.
+- `tournaments/{tournamentId}/public_teams/{teamId}`: proyección pública con datos deportivos limitados, separada del documento privado de inscripción.
+- `tournaments/{tournamentId}/matches/{matchId}`: creación y eliminación por administración; los oficiales asignados solo modifican campos operativos permitidos y no pueden editar un partido finalizado.
+
+Validar las reglas localmente con el emulador antes de desplegar:
+
+```powershell
+firebase emulators:exec --only firestore --project demo-handplay "echo Firestore rules loaded"
+firebase deploy --only firestore:rules --project handplaydemo
+```

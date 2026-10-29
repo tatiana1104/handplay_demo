@@ -1,7 +1,7 @@
 # Sprint 6 — Fases de torneo y automatización inicial
 
 ## Objetivo
-Configurar torneos por grupos, definir clasificados y preparar automáticamente la fase 1 cuando cierran las inscripciones.
+Configurar torneos por grupos, definir clasificados y permitir que administración genere la fase 1 cuando las inscripciones estén cerradas.
 
 ## Actividades realizadas
 
@@ -23,7 +23,7 @@ Configurar torneos por grupos, definir clasificados y preparar automáticamente 
 ### 4. Jornadas de fase 1
 **Qué se realizó:** Se generan las jornadas y partidos de fase 1 según el formato.
 
-**Cómo se realizó:** Para todos contra todos se generan parejas únicas de equipos. Para grupos se generan parejas únicamente dentro del mismo grupo. El número estimado de jornadas se guarda en `phaseOneRounds`.
+**Cómo se realizó:** Se usa un calendario circular que distribuye las parejas en jornadas, con una fecha libre por jornada cuando hay un número impar de equipos. Cada pareja juega ida y vuelta; en torneos por grupos solo se enfrentan equipos del mismo grupo. El número estimado de jornadas se guarda en `phaseOneRounds`.
 
 ### 5. Fase 2 manual
 **Qué se realizó:** Se dejó la creación de cruces de fase 2 bajo control del administrador.
@@ -53,13 +53,18 @@ Crear torneo por grupos → definir grupos y posiciones clasificadas
 - La mezcla aleatoria se ejecuta al solicitar la asignación, no al registrar cada equipo.
 - Los equipos se reparten de forma balanceada y reciben identificadores como Grupo A, Grupo B, etc.
 - En grupos, los emparejamientos se limitan a equipos del mismo grupo.
-- En todos-contra-todos, cada pareja se genera una sola vez.
+- Cada pareja se genera una vez en la ida y una vez con localía invertida en la vuelta.
+- Si un grupo tiene un número impar de equipos, cada jornada incluye un descanso para uno de ellos.
+- Cada grupo necesita al menos dos equipos; si no se cumple, la generación falla con un mensaje visible.
+- Los lotes se escriben por bloques inferiores al máximo de escrituras de Firestore.
+- La generación se identifica con `phaseOneGenerationId`; si ocurre un error, se eliminan únicamente los partidos y asignaciones parciales de esa generación.
+- Una fase generada o con partidos existentes no se reemplaza automáticamente: se conservan fechas, sedes, árbitros y resultados.
 
 ## Criterios de aceptación
 
 - El formulario exige al menos dos grupos cuando el formato es por grupos.
 - Las posiciones clasificadas se guardan ordenadas y sin duplicados.
-- La acción de fase 1 solo está disponible al administrador y con inscripción cerrada.
+- La acción de fase 1 está disponible a administración cuando la inscripción está cerrada o desactivada, aunque no exista fecha límite.
 - La fase 2 no genera cruces automáticamente: quedan bajo decisión administrativa.
 
 ## Evidencia técnica
@@ -71,7 +76,7 @@ Crear torneo por grupos → definir grupos y posiciones clasificadas
 ## Riesgos y pendientes
 - Validar el cálculo de jornadas con el reglamento oficial de la Liga.
 - Integrar la visualización de `phaseOneGroup` directamente en todos los componentes de tabla de posiciones.
-- Ejecutar `flutter analyze` y pruebas en dispositivo con Flutter instalado.
+- Para volver a sortear una fase ya generada hace falta un flujo explícito de reinicio con confirmación y autorización; el botón de generación no borra partidos existentes.
 
 ---
 
@@ -81,13 +86,15 @@ Crear torneo por grupos → definir grupos y posiciones clasificadas
 
 - El formulario de creación muestra grupos y posiciones clasificadas únicamente cuando el formato es `por_grupos`.
 - `advancingPositions` se normaliza, ordena y guarda sin duplicados.
-- La acción de asignar fase 1 se muestra solo al administrador cuando la inscripción está cerrada.
+- La acción de asignar fase 1 se muestra a administración cuando la inscripción está cerrada o desactivada.
 - Se consideran únicamente solicitudes con `status: approved`.
 - Los equipos se mezclan aleatoriamente y se reparten de manera balanceada.
 - Se guarda `phaseOneGroup` en cada inscripción para mostrar Grupo A, Grupo B, etc. en la tabla.
 - Se calculan enfrentamientos sin repetir parejas y jornadas dentro del grupo correspondiente.
-- Todos-contra-todos usa un grupo general y genera jornadas de ida y vuelta; con tres equipos produce A-B, B-C, C-A y después B-A, C-B, A-C.
+- Todos-contra-todos usa un grupo general con ida y vuelta y una jornada distinta por fecha; en grupos impares se genera un descanso por jornada.
 - La fase 2 no crea cruces: el administrador conserva el control manual.
+- Una segunda solicitud de generación no elimina ni reemplaza los partidos existentes.
+- La generación parcial puede limpiarse mediante su identificador sin tocar datos de generaciones previas.
 
 ## Incidencias y soluciones
 

@@ -13,12 +13,12 @@ Consolidar los perfiles multirol, mejorar la navegación administrativa y estabi
 ### 2. Primer acceso de entrenadores
 **Qué se realizó:** Los entrenadores nuevos reciben un enlace para definir su contraseña.
 
-**Cómo se realizó:** Se crea la cuenta con una contraseña temporal aleatoria y se envía un enlace de recuperación. Si el correo ya existe, se envía recuperación sin duplicar la cuenta.
+**Cómo se realizó:** La Cloud Function crea una cuenta nueva a partir del correo del entrenador y envía el enlace de configuración. Si el correo ya pertenece a otra cuenta sin rol de entrenador, no le agrega ese rol y deja el caso para revisión administrativa.
 
-### 3. Vinculación por documento
-**Qué se realizó:** Una cuenta nueva puede recuperar la información de un jugador inscrito sin correo.
+### 3. Privacidad del perfil
+**Qué se realizó:** Se restringió el acceso a perfiles personales y al directorio de perfiles.
 
-**Cómo se realizó:** El registro solicita número de documento y busca coincidencias en `profile_directory` y `users`. Si encuentra un perfil, conserva sus datos y lo vincula al UID nuevo.
+**Cómo se realizó:** `users/{uid}` y `profile_directory/{profileId}` solo son legibles por el propietario o por administración. La aplicación no debe consultar perfiles de terceros por documento mediante lecturas públicas; las vistas públicas usan resúmenes deportivos sin datos de identidad.
 
 ### 4. Catálogo y detalle de clubes
 **Qué se realizó:** Los clubes se pueden consultar, abrir y explorar.
@@ -36,14 +36,16 @@ La aplicación mantiene una identidad coherente por persona, soporta varios role
 ## Flujo de identidad
 
 ```text
-Cuenta Firebase Auth → búsqueda por UID/documento → perfil Firestore
+Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 → combinación de roles → rutas y capacidades disponibles
 ```
 
 ## Decisiones técnicas
 
 - `roles` se actualiza mediante unión para conservar permisos existentes.
-- El documento nacional funciona como clave de vinculación cuando el perfil nació desde una inscripción.
+- Una cuenta puede combinar roles deportivos y administrativos sin perder las capacidades de administración.
+- `users` y `profile_directory` son privados; no se deben habilitar lecturas globales para resolver búsquedas por documento.
+- Los datos deportivos públicos se leen desde `public_teams`, una proyección separada de las inscripciones privadas.
 - El catálogo de clubes es la fuente de selección para nuevas inscripciones.
 - Los diálogos con formularios administran sus propios controladores para evitar ciclos de vida inválidos.
 - La navegación se adapta a usuarios anónimos, autenticados y administradores.
@@ -51,7 +53,7 @@ Cuenta Firebase Auth → búsqueda por UID/documento → perfil Firestore
 ## Criterios de aceptación
 
 - Una persona no pierde roles al completar o editar su perfil.
-- Un jugador inscrito puede recuperar su información al crear cuenta.
+- Un usuario no puede leer perfiles de otras personas sin autorización administrativa.
 - El detalle de club navega a equipos, jugadores y entrenadores.
 - El formulario de clubes no produce el assertion `_dependents.isEmpty`.
 
@@ -82,7 +84,7 @@ Cuenta Firebase Auth → búsqueda por UID/documento → perfil Firestore
 - Se corrigió la coma faltante de `AppBar` en `profile_screen.dart`.
 - Se eliminó el argumento `bottomNavigationBar` duplicado del detalle de árbitro.
 - Se corrigió el assertion `_dependents.isEmpty` convirtiendo el diálogo de clubes en un widget Stateful autónomo.
-- La edición sincroniza `users/{uid}` y `profile_directory/{uid}` para que los cambios sean visibles en la base de datos.
-- La ficha de entrenador incluye club asociado y correo del club; al editar el perfil se recuperan desde el directorio por documento cuando el documento `users/{uid}` aún no los contiene.
+- La edición de perfil actualiza únicamente el documento propio `users/{uid}` y, cuando está autorizado, su entrada propia en `profile_directory/{uid}`.
+- El correo del club (`clubEmail`) no se usa como correo de la cuenta del entrenador (`coachEmail`).
 - El administrador puede asignar nombre y correo de asistente desde el catálogo de clubes.
 - Se retiraron de formularios, fichas y sincronización los campos de experiencia y especialidad.

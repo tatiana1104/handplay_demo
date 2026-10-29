@@ -9,13 +9,8 @@ equipos, calendario y arbitraje, partido en vivo, y estadísticas.
 > casos de uso UC-01–UC-11): `Cancha-Documento-Consolidado.docx`.
 > Planificación técnica y backlog: `Seguimiento_de_item.docx`.
 > Registro histórico de cambios: `CHANGELOG.md`.
-> El formulario de clubes usa un diálogo Stateful autónomo que administra su propio controlador y formulario; esto evita el assertion `_dependents.isEmpty` al guardar o cerrar un club.
-> Cada club del catálogo es interactivo y abre su detalle con equipos, jugadores y entrenadores; las personas tienen acceso a una ficha resumida.
-> La inscripción de equipos solo permite seleccionar clubes oficiales del catálogo; se eliminó el campo de club libre y el selector se adapta al ancho disponible en móvil.
-> El registro de cuenta solicita el número de documento y, cuando encuentra un jugador existente en `profile_directory` o `users`, conserva y vincula sus datos al nuevo UID aunque la inscripción original no haya solicitado correo.
-> En la inscripción, el correo solicitado pertenece al club (`clubEmail`) y aparece dentro de `Datos del equipo`; los datos del entrenador se registran por nombre, documento y teléfono, sin usar el correo del club para crear o invitar su cuenta. El filtrado del entrenador usa su `coachUid`, no el correo del club.
-> La regla de creación de inscripciones valida `clubEmail` y requiere `publicRegistration: true` en el documento del torneo.
-> Los torneos por grupos permiten configurar grupos y posiciones clasificadas (`groupCount`, `advancingPositions`). Al cerrar inscripciones, el administrador puede asignar aleatoriamente los equipos y generar jornadas de fase 1; los cruces de fase 2 siguen siendo manuales.
+
+La aplicación admite cuentas con varios roles. Las pantallas y reglas aplican permisos de acuerdo con la combinación de roles y los custom claims de Firebase Auth; las reglas de Firestore son la autorización final y no se sustituyen por controles de interfaz.
 
 ---
 
@@ -51,6 +46,26 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 2. `AuthBloc` escucha `authStateChanges` como única fuente de verdad.
 3. `GoRouter` permanece en splash solo mientras el estado es inicial/loading; después redirige a Home público o Perfil.
 4. El splash permanece visible al menos 2 segundos y, si la sesión tarda más en resolverse, espera ese resultado antes de continuar.
+
+### Datos y permisos de Firestore
+
+- `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
+- Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
+- `public_teams` es una proyección separada para las vistas públicas. Contiene datos deportivos permitidos, no documentos ni datos de contacto de jugadores.
+- La creación de partidos requiere permisos administrativos del torneo. Los oficiales asignados solo pueden actualizar los campos de operación del partido permitidos por las reglas.
+- La generación de fase 1 no reemplaza partidos ya existentes: bloquea regeneraciones para conservar programación, arbitraje y resultados.
+
+Para validar cambios de reglas antes de desplegarlos, inicia el emulador:
+
+```powershell
+firebase emulators:exec --only firestore --project demo-handplay "echo Firestore rules loaded"
+```
+
+Después de validar, el despliegue explícito de reglas al proyecto configurado es:
+
+```powershell
+firebase deploy --only firestore:rules --project handplaydemo
+```
 
 ### Estructura de carpetas
 
@@ -135,7 +150,9 @@ git clone https://github.com/tatiana1104/handplay
 cd handplay
 flutter pub get
 flutterfire configure   # genera lib/firebase_options.dart
-firebase deploy --only "firestore:rules" --project handplaydemo
+firebase emulators:exec --only firestore --project demo-handplay "echo Firestore rules loaded"
+# Despliega solo después de validar las reglas:
+firebase deploy --only firestore:rules --project handplaydemo
 flutter run
 ```
 
@@ -146,11 +163,11 @@ flutter run
 
 Después de cada commit funcional se deben revisar y actualizar, cuando aplique, `README.md`, `CHANGELOG.md`, el documento del sprint correspondiente y los diagramas afectados (`docs/diagrama-*.md` o `docs/diagramas-*.md`). Así la documentación, los flujos y el modelo de datos permanecen alineados con el código.
 
-La edición de clubes usa una pantalla desplazable para evitar overflow con el teclado, permite recuperar nombre y correo del personal por documento y muestra esa información en el detalle. Los partidos generados aleatoriamente conservan sus equipos, jornada y fase al abrir la edición.
+La edición de clubes usa una pantalla desplazable para evitar overflow con el teclado, permite recuperar nombre y correo del personal por documento y muestra esa información en el detalle. El formulario de inscripción separa el correo del entrenador (`coachEmail`) del correo del club (`clubEmail`); los perfiles privados no se consultan públicamente.
 
-Los partidos de `todos_contra_todos` se generan en dos jornadas: ida y vuelta. Para tres equipos el orden es A-B, B-C, C-A y luego B-A, C-B, A-C.
+Los partidos generados conservan su fase y jornada al abrir el editor. La fase 1 se distribuye en jornadas de todos contra todos, con ida y vuelta; la regeneración se rechaza si ya hay partidos existentes. Los cruces de fase 2 siguen siendo manuales.
 
-La entidad `clubs` guarda `email` como correo oficial, `coachDocument`/`coachEmail` para su entrenador y `assistantDocument`/`assistantEmail` para su asistente. El administrador de liga puede buscar ambas personas por documento y actualizar la asignación. y la vista de detalle lo muestra junto al resumen del club, incluso cuando todavía no tiene equipos. Al crear o actualizar un club se crea o actualiza su perfil de usuario en `users/club_<correo>` y `profile_directory/club_<correo>`. Los perfiles editados se sincronizan en `users/{uid}` y `profile_directory/{uid}`. El entrenador puede consultar el club asociado y su correo desde la ficha de perfil; al guardar el perfil se sincronizan esos campos desde `profile_directory/document_<documento>`, y el administrador puede guardar nombre y correo de un asistente en el club. Se eliminaron los campos de experiencia y especialidad.
+La entidad `clubs` guarda `email` como correo oficial, `coachDocument`/`coachEmail` para su entrenador y `assistantDocument`/`assistantEmail` para su asistente. El administrador de liga puede asignar esos datos y el detalle del club los muestra junto al resumen, incluso cuando todavía no tiene equipos. Los perfiles de personas se gestionan de forma privada; la aplicación no debe abrir lectura pública de `users` ni `profile_directory` para facilitar búsquedas.
 
 ## Convenciones
 
@@ -164,4 +181,3 @@ La entidad `clubs` guarda `email` como correo oficial, `coachDocument`/`coachEma
   qué hace cada parte y, cuando aplica, a qué RF/RN del PRD responde.
   El objetivo es que cualquiera pueda entender el "por qué" de una
   decisión sin tener que preguntar, no solo el "qué" del código.
-

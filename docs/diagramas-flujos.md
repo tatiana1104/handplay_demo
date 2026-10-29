@@ -1,21 +1,21 @@
 # Diagramas de flujo
 
-## Autenticación y vinculación por documento
+## Autenticación y carga del perfil propio
 
 ```mermaid
 flowchart TD
-  A[Usuario abre registro] --> B[Ingresa nombre, documento, correo y contraseña]
-  B --> C{¿Datos válidos?}
-  C -- No --> B
-  C -- Sí --> D[Crear usuario en Firebase Auth]
-  D --> E[Buscar documento en users y profile_directory]
-  E --> F{¿Existe perfil?}
-  F -- Sí --> G[Conservar datos existentes y vincular nuevo UID]
-  F -- No --> H[Crear perfil básico]
-  G --> I[Guardar document y documentNumber]
-  H --> I
-  I --> J[Asignar roles y abrir sesión]
+  A[Usuario crea cuenta o inicia sesión] --> B[Firebase Auth resuelve UID]
+  B --> C[Leer users/{uid} propio]
+  C --> D{¿Existe el perfil propio?}
+  D -- Sí --> E[Conservar datos y roles del perfil]
+  D -- No --> F[Crear perfil básico propio]
+  E --> G[Completar datos del rol seleccionado]
+  F --> G
+  G --> H[Combinar roles autorizados]
+  H --> I[Abrir rutas permitidas]
 ```
+
+Las pantallas no buscan perfiles de terceros por documento mediante lecturas públicas. Las reglas permiten lectura de perfiles propios y de administración.
 
 ## Inscripción y aprobación de equipos
 
@@ -32,7 +32,8 @@ flowchart TD
   H --> I{Decisión}
   I -- Rechazar --> J[Guardar motivo y permitir reenvío]
   I -- Aprobar --> K[Crear equipo y plantilla]
-  K --> L[Incluir en estadísticas y tabla]
+  K --> L[Crear o sincronizar public_teams sanitizado]
+  L --> M[Incluir datos deportivos en vistas públicas]
 ```
 
 ## Creación de torneo y fase 1
