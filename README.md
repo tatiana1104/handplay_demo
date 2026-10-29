@@ -153,6 +153,8 @@ flutterfire configure   # genera lib/firebase_options.dart
 firebase emulators:exec --only firestore --project demo-handplay "echo Firestore rules loaded"
 # Despliega solo después de validar las reglas:
 firebase deploy --only firestore:rules --project handplaydemo
+# Publica las funciones usadas para sincronizar las proyecciones públicas:
+firebase deploy --only functions:backfillApprovedPublicTeams,functions:syncPublicTeamSummary --project handplaydemo
 flutter run
 ```
 

@@ -8,6 +8,14 @@ class TeamRepository {
   TeamRepository({FirebaseFirestore? firestore}) : _firestore = firestore ?? FirebaseFirestore.instance;
   final FirebaseFirestore _firestore;
 
+  /// ES: Emite los equipos aprobados visibles públicamente en todos los torneos.
+  /// EN: Streams publicly visible approved teams across all tournaments.
+  Stream<QuerySnapshot<Map<String, dynamic>>> watchAllApprovedPublicTeams() =>
+      _firestore
+          .collectionGroup('public_teams')
+          .where('status', isEqualTo: 'approved')
+          .snapshots();
+
     /// ES: Emite resúmenes públicos de equipos aprobados de un torneo.
     /// EN: Streams public summaries for approved teams in one tournament.
     Stream<QuerySnapshot<Map<String, dynamic>>> watchTournamentPublicTeams(String tournamentId) => _firestore

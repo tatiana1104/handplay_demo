@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/detail_summary_card.dart';
 import '../../../../shared/widgets/metric_tile.dart';
+import '../../data/team_repository.dart';
 import '../../domain/models/club_model.dart';
 
 /// Muestra los equipos y las personas relacionadas con un club oficial.
 class ClubDetailScreen extends StatelessWidget {
-  const ClubDetailScreen({required this.club, super.key});
+  ClubDetailScreen({required this.club, super.key});
 
   final ClubModel club;
+  final TeamRepository _teamRepository = TeamRepository();
 
   static String _normalizeName(String? value) => value == null
       ? ''
@@ -38,12 +40,10 @@ class ClubDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final query = FirebaseFirestore.instance.collectionGroup('registrations');
-
     return Scaffold(
       appBar: AppBar(title: Text(club.name)),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: query.snapshots(),
+        stream: _teamRepository.watchAllApprovedPublicTeams(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             return const Center(
@@ -69,7 +69,12 @@ class ClubDetailScreen extends StatelessWidget {
           for (final team in teams) {
             final teamPlayers = (team['players'] as List?)
                     ?.whereType<Map>()
-                    .map((player) => Map<String, dynamic>.from(player))
+                    .map(
+                      (player) => {
+                        ...Map<String, dynamic>.from(player),
+                        'teamName': team['teamName']?.toString() ?? '',
+                      },
+                    )
                     .toList() ??
                 const <Map<String, dynamic>>[];
             players.addAll(teamPlayers);
@@ -187,7 +192,6 @@ class _TeamCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final teamName = registration['teamName']?.toString().trim();
-    final coach = registration['coachName']?.toString().trim();
     final players = (registration['players'] as List?)
             ?.whereType<Map>()
             .map((player) => Map<String, dynamic>.from(player))
@@ -214,13 +218,6 @@ class _TeamCard extends StatelessWidget {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         children: [
-          if (coach?.isNotEmpty == true)
-            _PersonTile(
-              icon: Icons.sports_outlined,
-              label: 'Entrenador',
-              name: coach!,
-              detail: registration['coachEmail']?.toString(),
-            ),
           for (final player in players)
             _PersonTile(
               icon: Icons.person_outline,

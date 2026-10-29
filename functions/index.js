@@ -2,14 +2,95 @@ const {
   onDocumentCreated,
   onDocumentUpdated,
 } = require('firebase-functions/v2/firestore');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
-const { getFirestore, FieldValue } = require('firebase-admin/firestore');
+const {
+  getFirestore,
+  FieldValue,
+  FieldPath,
+} = require('firebase-admin/firestore');
 const logger = require('firebase-functions/logger');
 
 initializeApp();
 
 const db = getFirestore();
+
+function makePublicTeamSummary(registration, registrationId) {
+  const players = Array.isArray(registration.players) ? registration.players : [];
+  return {
+    registrationId,
+    teamName: String(registration.teamName || ''),
+    clubName: String(registration.clubName || ''),
+    clubs: Array.isArray(registration.clubs) ? registration.clubs : [],
+    category: registration.category || null,
+    uniformColor: registration.uniformColor || null,
+    playerCount: players.length,
+    players: players.map((player) => ({
+      ...(player.name != null ? { name: player.name } : {}),
+      ...(player.number != null ? { number: player.number } : {}),
+      ...(player.position != null ? { position: player.position } : {}),
+      ...(player.gender != null ? { gender: player.gender } : {}),
+      ...(player.club != null ? { club: player.club } : {}),
+    })),
+    status: 'approved',
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+exports.backfillApprovedPublicTeams = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'Se requiere iniciar sesión.');
+  }
+
+  const tournamentId = String(request.data?.tournamentId || '').trim();
+  if (!tournamentId) {
+    throw new HttpsError('invalid-argument', 'tournamentId es obligatorio.');
+  }
+
+  const token = request.auth.token || {};
+  const roles = [
+    ...(Array.isArray(token.roles) ? token.roles : []),
+    ...(typeof token.rol === 'string' ? [token.rol] : []),
+  ].map((role) => String(role).trim().toLowerCase());
+  const isGlobalAdmin = roles.includes('admin') || roles.includes('admin_liga');
+  const tournamentRef = db.collection('tournaments').doc(tournamentId);
+  const tournament = await tournamentRef.get();
+  if (!tournament.exists) {
+    throw new HttpsError('not-found', 'No se encontró el torneo.');
+  }
+  if (!isGlobalAdmin && tournament.data().adminId !== request.auth.uid) {
+    throw new HttpsError('permission-denied', 'No puedes administrar este torneo.');
+  }
+
+  const registrations = tournamentRef
+    .collection('registrations')
+    .where('status', '==', 'approved')
+    .orderBy(FieldPath.documentId());
+  let lastDocument = null;
+  let syncedCount = 0;
+
+  while (true) {
+    let page = registrations.limit(400);
+    if (lastDocument) page = page.startAfter(lastDocument);
+    const snapshot = await page.get();
+    if (snapshot.empty) break;
+
+    const batch = db.batch();
+    for (const registration of snapshot.docs) {
+      batch.set(
+        tournamentRef.collection('public_teams').doc(registration.id),
+        makePublicTeamSummary(registration.data(), registration.id),
+        { merge: true },
+      );
+    }
+    await batch.commit();
+    syncedCount += snapshot.size;
+    lastDocument = snapshot.docs[snapshot.docs.length - 1];
+  }
+
+  return { syncedCount };
+});
 
 /**
  * Creates the coach account after a public team registration and queues the
@@ -137,25 +218,10 @@ exports.syncPublicTeamSummary = onDocumentUpdated(
       return;
     }
 
-    const players = Array.isArray(registration.players) ? registration.players : [];
-    await publicTeamRef.set({
-      registrationId: event.params.registrationId,
-      teamName: String(registration.teamName || ''),
-      clubName: String(registration.clubName || ''),
-      clubs: Array.isArray(registration.clubs) ? registration.clubs : [],
-      category: registration.category || null,
-      uniformColor: registration.uniformColor || null,
-      playerCount: players.length,
-      players: players.map((player) => ({
-        ...(player.name != null ? { name: player.name } : {}),
-        ...(player.number != null ? { number: player.number } : {}),
-        ...(player.position != null ? { position: player.position } : {}),
-        ...(player.gender != null ? { gender: player.gender } : {}),
-        ...(player.club != null ? { club: player.club } : {}),
-      })),
-      status: 'approved',
-      updatedAt: FieldValue.serverTimestamp(),
-    }, { merge: true });
+    await publicTeamRef.set(
+      makePublicTeamSummary(registration, event.params.registrationId),
+      { merge: true },
+    );
   },
 );
 
