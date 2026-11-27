@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../data/public_team_projection.dart';
+
 /// ES: Permite revisar y decidir sobre las inscripciones de un torneo.
 /// EN: Lets administrators review and decide tournament registrations.
 class PendingRegistrationsScreen extends StatefulWidget {
@@ -115,42 +117,29 @@ class _PendingRegistrationsScreenState
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
     if (status == 'approved') {
-      final currentPlayers =
-          (current['players'] as List?)
-              ?.whereType<Map>()
-              .map((player) => Map<String, dynamic>.from(player))
-              .toList() ??
-          const <Map<String, dynamic>>[];
-      final publicPlayers = currentPlayers.map((player) {
-        return <String, dynamic>{
-          for (final field in ['name', 'number', 'position', 'gender', 'club'])
-            if (player[field] != null) field: player[field],
-        };
-      }).toList();
       batch.set(
         FirebaseFirestore.instance
             .collection('tournaments')
             .doc(widget.tournamentId)
             .collection('public_teams')
             .doc(id),
-        {
-          'registrationId': id,
-          'teamName': current['teamName']?.toString() ?? '',
-          'clubName': current['clubName']?.toString() ?? '',
-          'clubs': current['clubs'] is List ? current['clubs'] : const [],
-          'category': current['category'],
-          'uniformColor': current['uniformColor'],
-          'playerCount': publicPlayers.length,
-          'players': publicPlayers,
-          'status': 'approved',
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
+        buildApprovedTeamProjection(
+          registrationId: id,
+          registration: current,
+          updatedAt: FieldValue.serverTimestamp(),
+        ),
         SetOptions(merge: true),
       );
       final profiles = FirebaseFirestore.instance.collection(
         'profile_directory',
       );
       final users = FirebaseFirestore.instance.collection('users');
+      final currentPlayers =
+          (current['players'] as List?)
+              ?.whereType<Map>()
+              .map((player) => Map<String, dynamic>.from(player))
+              .toList() ??
+          const <Map<String, dynamic>>[];
       final coachDocument = current['coachDocument']?.toString().trim() ?? '';
       final coachMatches = await profiles
           .where('document', isEqualTo: coachDocument)

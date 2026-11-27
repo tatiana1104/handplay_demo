@@ -8,6 +8,7 @@ import '../../../auth/presentation/bloc/auth_state.dart';
 import '../../../../shared/constants/uniform_colors.dart';
 import '../../../teams/data/team_repository.dart';
 import '../../../teams/presentation/screens/team_detail_screen.dart';
+import '../../data/public_team_projection.dart';
 import '../../domain/models/tournament_models.dart';
 import '../../domain/tournament_permissions.dart';
 
@@ -59,7 +60,7 @@ class ApprovedTeamsScreen extends StatelessWidget {
           return ListView.separated(
             padding: const EdgeInsets.all(12),
             itemCount: teams.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final data = teams[index].data();
               final players = data['players'] as List?;
@@ -98,7 +99,12 @@ class ApprovedTeamsScreen extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    '${players?.length ?? data['playerCount'] ?? 0} jugadores',
+                    [
+                      '${players?.length ?? data['playerCount'] ?? 0} jugadores',
+                      if (data['coachName']?.toString().trim().isNotEmpty ==
+                          true)
+                        'DT: ${data['coachName']}',
+                    ].join(' · '),
                   ),
                   trailing: const Icon(Icons.chevron_right),
                 ),
@@ -127,36 +133,13 @@ class ApprovedTeamsScreen extends StatelessWidget {
             : registrations.docs.length;
         for (final registration in registrations.docs.sublist(start, end)) {
           final data = registration.data();
-          final rawPlayers = data['players'];
-          final players = rawPlayers is List
-              ? rawPlayers.whereType<Map>().map((player) {
-                  final playerData = Map<String, dynamic>.from(player);
-                  return <String, dynamic>{
-                    for (final field in [
-                      'name',
-                      'number',
-                      'position',
-                      'gender',
-                      'club',
-                    ])
-                      if (playerData[field] != null) field: playerData[field],
-                  };
-                }).toList()
-              : <Map<String, dynamic>>[];
           batch.set(
             tournamentRef.collection('public_teams').doc(registration.id),
-            {
-              'registrationId': registration.id,
-              'teamName': data['teamName']?.toString() ?? '',
-              'clubName': data['clubName']?.toString() ?? '',
-              'clubs': data['clubs'] is List ? data['clubs'] : const [],
-              'category': data['category'],
-              'uniformColor': data['uniformColor'],
-              'playerCount': players.length,
-              'players': players,
-              'status': 'approved',
-              'updatedAt': FieldValue.serverTimestamp(),
-            },
+            buildApprovedTeamProjection(
+              registrationId: registration.id,
+              registration: data,
+              updatedAt: FieldValue.serverTimestamp(),
+            ),
           );
         }
         await batch.commit();
