@@ -71,7 +71,7 @@ Completar la operación del partido en vivo y la planilla digital.
 - Perfil de árbitro con accesos a sus fichas de jugador o entrenador cuando corresponda.
 - Jornadas navegables desde el detalle del torneo.
 - Vista de partidos por fase con selector de jornadas, resumen de juegos, empates, goles y promedio, y tarjetas con marcador, estado, equipos, fecha y sede.
-- El calendario global reutiliza la misma vista de fases y jornadas del detalle del torneo, con estadísticas y tarjetas de partidos; cada torneo mantiene sus propios filtros.
+- El calendario global reutiliza la misma vista por torneo; en él, cada jornada reúne todos los partidos del mismo día aunque pertenezcan a rondas distintas, y muestra el total de encuentros de esa fecha.
 - Estados normalizados: `Por iniciar`, `Jugando` y `Finalizado`.
 - Presentación consistente de local a la izquierda y visitante a la derecha.
 - La ficha de clubes carga resúmenes consultando la ruta `public_teams` de cada torneo, sin depender de un `collectionGroup`.

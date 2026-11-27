@@ -9,12 +9,14 @@ class TournamentMatchdayView extends StatefulWidget {
     required this.tournament,
     required this.matches,
     required this.canManage,
+    this.groupByCalendarDay = false,
     super.key,
   });
 
   final Tournament tournament;
   final List<Map<String, dynamic>> matches;
   final bool canManage;
+  final bool groupByCalendarDay;
 
   @override
   State<TournamentMatchdayView> createState() => _TournamentMatchdayViewState();
@@ -34,8 +36,18 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
   List<int> get _rounds =>
       _phaseMatches.map(_roundNumber).whereType<int>().toSet().toList()..sort();
 
+  List<String> get _calendarDays =>
+      _phaseMatches.map(_calendarDayKey).toSet().toList()..sort((a, b) {
+        if (a == 'unscheduled') return 1;
+        if (b == 'unscheduled') return -1;
+        return a.compareTo(b);
+      });
+
   List<Map<String, dynamic>> get _visibleMatches {
     final matches = _phaseMatches.where((match) {
+      if (widget.groupByCalendarDay) {
+        return _calendarDayKey(match) == _selectedCalendarDay;
+      }
       final round = _roundNumber(match);
       return _selectedRound == null || round == _selectedRound;
     }).toList();
@@ -49,10 +61,16 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
     if (!_phases.contains(_selectedPhase)) {
       _selectedPhase = _phases.isEmpty ? null : _phases.first;
       _selectedRound = null;
+      _selectedCalendarDay = null;
     } else if (_selectedRound != null && !_rounds.contains(_selectedRound)) {
       _selectedRound = null;
     }
+    if (!_calendarDays.contains(_selectedCalendarDay)) {
+      _selectedCalendarDay = null;
+    }
   }
+
+  String? _selectedCalendarDay;
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +78,12 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
     if (phases.isEmpty) return const SizedBox.shrink();
     _selectedPhase ??= phases.first;
     final rounds = _rounds;
-    _selectedRound ??= rounds.isEmpty ? null : rounds.first;
+    final calendarDays = _calendarDays;
+    if (widget.groupByCalendarDay) {
+      _selectedCalendarDay ??= calendarDays.isEmpty ? null : calendarDays.first;
+    } else {
+      _selectedRound ??= rounds.isEmpty ? null : rounds.first;
+    }
     final selectedMatches = _visibleMatches;
     final summary = _RoundSummary.fromMatches(selectedMatches);
     final colors = Theme.of(context).colorScheme;
@@ -103,10 +126,43 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
             setState(() {
               _selectedPhase = phase;
               _selectedRound = null;
+              _selectedCalendarDay = null;
             });
           },
         ),
-        if (rounds.isNotEmpty) ...[
+        if (widget.groupByCalendarDay && calendarDays.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: calendarDays.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final day = calendarDays[index];
+                final selected = _selectedCalendarDay == day;
+                final games = _phaseMatches
+                    .where((match) => _calendarDayKey(match) == day)
+                    .length;
+                return ChoiceChip(
+                  label: Text('${_calendarDayLabel(context, day)} · $games'),
+                  selected: selected,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _selectedCalendarDay = day),
+                  labelStyle: TextStyle(
+                    color: selected ? colors.onPrimary : colors.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  selectedColor: colors.primary,
+                  side: BorderSide(
+                    color: selected ? colors.primary : colors.outlineVariant,
+                  ),
+                  shape: const StadiumBorder(),
+                );
+              },
+            ),
+          ),
+        ] else if (rounds.isNotEmpty) ...[
           const SizedBox(height: 12),
           SizedBox(
             height: 44,
@@ -118,7 +174,7 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
                 final round = rounds[index];
                 final selected = _selectedRound == round;
                 return ChoiceChip(
-                  label: Text('$round.ª Fecha'),
+                  label: Text('$round.ª Jornada'),
                   selected: selected,
                   showCheckmark: false,
                   onSelected: (_) => setState(() => _selectedRound = round),
@@ -367,6 +423,21 @@ String _phaseLabel(int phase, List<Map<String, dynamic>> matches) {
     return 'Final y tercer puesto';
   }
   return 'Final';
+}
+
+String _calendarDayKey(Map<String, dynamic> match) {
+  final date = _matchDate(match)?.toLocal();
+  if (date == null) return 'unscheduled';
+  return '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+}
+
+String _calendarDayLabel(BuildContext context, String key) {
+  if (key == 'unscheduled') return 'Sin fecha';
+  final date = DateTime.tryParse(key);
+  if (date == null) return key;
+  return MaterialLocalizations.of(context).formatMediumDate(date);
 }
 
 DateTime? _matchDate(Map<String, dynamic> match) {

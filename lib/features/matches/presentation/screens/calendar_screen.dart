@@ -113,6 +113,7 @@ class CalendarScreen extends StatelessWidget {
                       tournament: tournaments[tournamentId]!,
                       matches: matchesByTournament[tournamentId]!,
                       canManage: false,
+                      groupByCalendarDay: true,
                     ),
                     const SizedBox(height: 20),
                   ],

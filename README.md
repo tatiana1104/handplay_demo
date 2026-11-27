@@ -56,6 +56,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.
 - La vista de jornadas permite cambiar de fase y fecha, con estad?sticas del d?a y tarjetas de partidos con marcador, sede y estado.
 - El calendario global reutiliza esta vista por torneo, manteniendo sus filtros de fase y jornada independientes.
+- En el calendario, cada jornada agrupa los partidos de la misma fecha aunque pertenezcan a rondas distintas; el selector indica cu?ntos encuentros se juegan ese d?a.
 - La creación de partidos requiere permisos administrativos del torneo. Los oficiales asignados solo pueden actualizar los campos de operación del partido permitidos por las reglas.
 - La generación de fase 1 no reemplaza partidos ya existentes: bloquea regeneraciones para conservar programación, arbitraje y resultados.
 
