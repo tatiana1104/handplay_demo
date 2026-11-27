@@ -9,10 +9,10 @@ import '../../domain/models/club_model.dart';
 /// Muestra los equipos y las personas relacionadas con un club oficial.
 class ClubDetailScreen extends StatelessWidget {
   ClubDetailScreen({required this.club, super.key})
-    : _teamsStream = TeamRepository().watchAllApprovedPublicTeams();
+    : _teamsFuture = TeamRepository().getAllApprovedPublicTeams();
 
   final ClubModel club;
-  final Stream<QuerySnapshot<Map<String, dynamic>>> _teamsStream;
+  final Future<List<Map<String, dynamic>>> _teamsFuture;
 
   static String _normalizeName(String? value) => value == null
       ? ''
@@ -43,32 +43,26 @@ class ClubDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(club.name)),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: _teamsStream,
+      body: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _teamsFuture,
         builder: (context, snapshot) {
-          if (snapshot.hasError && !snapshot.hasData) {
-            return const Center(
-              child: Text('No se pudo cargar la información del club.'),
-            );
-          }
-          if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator());
-          }
-
-          final teams = snapshot.data!.docs
-              .map((doc) => doc.data())
+          final teams = (snapshot.data ?? const <Map<String, dynamic>>[])
               .where((registration) => _matchesClub(registration, club.name))
               .toList();
-          final hasCoachInformation = club.coachName.trim().isNotEmpty ||
+          final teamsLoading = !snapshot.hasData && !snapshot.hasError;
+          final hasCoachInformation =
+              club.coachName.trim().isNotEmpty ||
               club.coachDocument.trim().isNotEmpty ||
               club.coachEmail.trim().isNotEmpty;
-          final hasAssistantInformation = club.assistantName.trim().isNotEmpty ||
+          final hasAssistantInformation =
+              club.assistantName.trim().isNotEmpty ||
               club.assistantDocument.trim().isNotEmpty ||
               club.assistantEmail.trim().isNotEmpty;
 
           final players = <Map<String, dynamic>>[];
           for (final team in teams) {
-            final teamPlayers = (team['players'] as List?)
+            final teamPlayers =
+                (team['players'] as List?)
                     ?.whereType<Map>()
                     .map(
                       (player) => {
@@ -84,19 +78,14 @@ class ClubDetailScreen extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             children: [
-              if (snapshot.hasError)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    'Mostrando la última información disponible. No se pudo actualizar desde el servidor.',
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  ),
-                ),
               DetailSummaryCard(
                 title: club.name,
                 subtitle: [
                   if (club.email.trim().isNotEmpty) club.email.trim(),
-                  '${teams.length} equipos · ${players.length} jugadores',
+                  if (teamsLoading)
+                    'Cargando equipos'
+                  else
+                    '${teams.length} equipos · ${players.length} jugadores',
                 ].join(' · '),
                 leading: const CircleAvatar(
                   radius: 20,
@@ -154,7 +143,23 @@ class ClubDetailScreen extends StatelessWidget {
                 const SizedBox(height: 16),
               const SectionHeader('Listado de jugadores'),
               const SizedBox(height: 8),
-              if (teams.isEmpty)
+              if (teamsLoading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else if (snapshot.hasError)
+                _TeamLoadError(
+                  error: snapshot.error,
+                  onRetry: () => Navigator.of(context).pushReplacement(
+                    MaterialPageRoute(
+                      builder: (_) => ClubDetailScreen(club: club),
+                    ),
+                  ),
+                )
+              else if (teams.isEmpty)
                 const EmptySection(
                   icon: Icons.groups_outlined,
                   message: 'Este club todavía no tiene equipos inscritos.',
@@ -179,15 +184,45 @@ class ClubDetailScreen extends StatelessWidget {
               const SizedBox(height: 16),
               const SectionHeader('Equipos'),
               const SizedBox(height: 8),
-              ...teams.map(
-                (registration) => Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: _TeamCard(registration: registration),
+              if (!teamsLoading && !snapshot.hasError)
+                ...teams.map(
+                  (registration) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _TeamCard(registration: registration),
+                  ),
                 ),
-              ),
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _TeamLoadError extends StatelessWidget {
+  const _TeamLoadError({required this.error, required this.onRetry});
+
+  final Object? error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = error is FirebaseException
+        ? (error as FirebaseException).code
+        : 'desconocido';
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          Icons.cloud_off_outlined,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        title: const Text('No se pudieron cargar los equipos del club.'),
+        subtitle: Text('Código del error: $code'),
+        trailing: IconButton(
+          tooltip: 'Reintentar',
+          onPressed: onRetry,
+          icon: const Icon(Icons.refresh),
+        ),
       ),
     );
   }
@@ -201,7 +236,8 @@ class _TeamCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final teamName = registration['teamName']?.toString().trim();
-    final players = (registration['players'] as List?)
+    final players =
+        (registration['players'] as List?)
             ?.whereType<Map>()
             .map((player) => Map<String, dynamic>.from(player))
             .toList() ??
@@ -230,7 +266,8 @@ class _TeamCard extends StatelessWidget {
           for (final player in players)
             _PersonTile(
               icon: Icons.person_outline,
-              label: 'Jugador${player['number'] == null ? '' : ' #${player['number']}'}',
+              label:
+                  'Jugador${player['number'] == null ? '' : ' #${player['number']}'}',
               name: player['name']?.toString() ?? 'Jugador sin nombre',
               detail: player['position']?.toString(),
             ),
@@ -262,7 +299,9 @@ class _PlayerListTile extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest.withOpacity(0.35),
+        color: Theme.of(
+          context,
+        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
         borderRadius: BorderRadius.circular(12),
       ),
       child: ListTile(
@@ -271,11 +310,7 @@ class _PlayerListTile extends StatelessWidget {
           radius: 16,
           child: Icon(Icons.person_outline, size: 18),
         ),
-        title: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: subtitle.isEmpty
             ? null
             : Text(
@@ -289,7 +324,12 @@ class _PlayerListTile extends StatelessWidget {
 }
 
 class _PersonTile extends StatelessWidget {
-  const _PersonTile({required this.icon, required this.label, required this.name, this.detail});
+  const _PersonTile({
+    required this.icon,
+    required this.label,
+    required this.name,
+    this.detail,
+  });
 
   final IconData icon;
   final String label;
@@ -298,22 +338,26 @@ class _PersonTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListTile(
-        leading: Icon(icon),
+    leading: Icon(icon),
+    title: Text(name),
+    subtitle: Text(
+      [label, if (detail?.trim().isNotEmpty == true) detail!].join(' · '),
+    ),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
         title: Text(name),
-        subtitle: Text([label, if (detail?.trim().isNotEmpty == true) detail!].join(' · ')),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: Text(name),
-            content: Text([label, if (detail?.trim().isNotEmpty == true) detail!].join('\n')),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Cerrar'),
-              ),
-            ],
-          ),
+        content: Text(
+          [label, if (detail?.trim().isNotEmpty == true) detail!].join('\n'),
         ),
-      );
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cerrar'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

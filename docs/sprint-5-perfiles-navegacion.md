@@ -48,7 +48,8 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - Una cuenta puede combinar roles deportivos y administrativos sin perder las capacidades de administración.
 - `users` y `profile_directory` son privados; no se deben habilitar lecturas globales para resolver búsquedas por documento.
 - Los datos deportivos públicos se leen desde `public_teams`, una proyección separada de las inscripciones privadas.
-- Las consultas de grupo de `public_teams` tienen una regla de lectura recursiva explícita, ya que el detalle de clubes agrega equipos de distintos torneos.
+- El detalle de clubes obtiene la lista pública de torneos y consulta la subcolección `public_teams` de cada torneo; no depende de la regla recursiva para consultas `collectionGroup`.
+- Si falla la carga de equipos, los datos del club y su personal permanecen visibles; el error y la opción de reintento quedan limitados a la sección de equipos.
 - El catálogo de clubes es la fuente de selección para nuevas inscripciones.
 - Los diálogos con formularios administran sus propios controladores para evitar ciclos de vida inválidos.
 - La navegación se adapta a usuarios anónimos, autenticados y administradores.

@@ -52,7 +52,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 - `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
 - Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
 - `public_teams` es una proyección separada para las vistas públicas. Contiene datos deportivos permitidos, no documentos ni datos de contacto de jugadores.
-- Las consultas `collectionGroup` de `public_teams` requieren la regla recursiva de lectura pública; al cambiar reglas, vuelve a desplegarlas con Firebase CLI.
+- El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.
 - La creación de partidos requiere permisos administrativos del torneo. Los oficiales asignados solo pueden actualizar los campos de operación del partido permitidos por las reglas.
 - La generación de fase 1 no reemplaza partidos ya existentes: bloquea regeneraciones para conservar programación, arbitraje y resultados.
 
