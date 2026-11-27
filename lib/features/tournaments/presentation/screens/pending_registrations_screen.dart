@@ -207,9 +207,13 @@ class _PendingRegistrationsScreenState
       required String registrationsField,
       required Map<String, dynamic> record,
       required Map<String, dynamic> defaults,
+      List<Map<String, dynamic>> linkedProfiles = const [],
     }) {
       final update = updates.putIfAbsent(ref.path, () {
         final roles = rolesFor(existing)..add(role);
+        for (final linkedProfile in linkedProfiles) {
+          roles.addAll(rolesFor(linkedProfile));
+        }
         return {
           'roles': roles.toList()..sort(),
           'document': document,
@@ -218,7 +222,35 @@ class _PendingRegistrationsScreenState
       });
       refs[ref.path] = ref;
       final roles = Set<String>.from(update['roles'] as List)..add(role);
+      for (final linkedProfile in linkedProfiles) {
+        roles.addAll(rolesFor(linkedProfile));
+      }
       update['roles'] = roles.toList()..sort();
+      const transferableFields = [
+        'displayName',
+        'phone',
+        'accreditation',
+        'category',
+        'nivel',
+        'shirtNumber',
+        'position',
+        'teamName',
+        'clubName',
+        'coachName',
+        'coachDocument',
+        'coachEmail',
+      ];
+      for (final linkedProfile in linkedProfiles) {
+        for (final field in transferableFields) {
+          final current = update[field] ?? existing[field];
+          final linkedValue = linkedProfile[field];
+          if ((current == null || current.toString().trim().isEmpty) &&
+              linkedValue != null &&
+              linkedValue.toString().trim().isNotEmpty) {
+            update[field] = linkedValue;
+          }
+        }
+      }
       final registrations = asMap(
         update[registrationsField] ?? existing[registrationsField],
       );
@@ -232,10 +264,9 @@ class _PendingRegistrationsScreenState
       }
     }
 
-    Future<List<DocumentSnapshot<Map<String, dynamic>>>> findUsers(
-      String document, {
-      String? email,
-    }) async {
+    Future<List<DocumentSnapshot<Map<String, dynamic>>>> findUsersByDocument(
+      String document,
+    ) async {
       final matches = <String, DocumentSnapshot<Map<String, dynamic>>>{};
       for (final field in ['document', 'documentNumber']) {
         final result = await users.where(field, isEqualTo: document).get();
@@ -243,13 +274,20 @@ class _PendingRegistrationsScreenState
           matches[user.id] = user;
         }
       }
-      if (matches.isEmpty && email?.isNotEmpty == true) {
-        final emailMatches = await users.where('email', isEqualTo: email).get();
-        for (final user in emailMatches.docs) {
+      return matches.values.toList();
+    }
+
+    Future<List<DocumentSnapshot<Map<String, dynamic>>>> findUsersByEmail(
+      String email,
+      String document,
+    ) async {
+      final matches = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final field in ['email', 'correo']) {
+        final result = await users.where(field, isEqualTo: email).get();
+        for (final user in result.docs) {
+          final data = user.data();
           final existingDocument =
-              (user.data()['document'] ?? user.data()['documentNumber'])
-                  ?.toString()
-                  .trim() ??
+              (data['document'] ?? data['documentNumber'])?.toString().trim() ??
               '';
           if (existingDocument.isNotEmpty && existingDocument != document) {
             throw StateError(
@@ -261,7 +299,7 @@ class _PendingRegistrationsScreenState
       }
       if (matches.length > 1) {
         throw StateError(
-          'Hay varias cuentas asociadas al documento $document.',
+          'Hay varias cuentas asociadas al correo del entrenador.',
         );
       }
       return matches.values.toList();
@@ -289,8 +327,30 @@ class _PendingRegistrationsScreenState
       required Map<String, dynamic> defaults,
     }) async {
       if (document.isEmpty) return;
-      final userMatches = await findUsers(document, email: email);
+      final documentMatches = await findUsersByDocument(document);
+      final emailMatches = email?.trim().isNotEmpty == true
+          ? await findUsersByEmail(email!.trim().toLowerCase(), document)
+          : <DocumentSnapshot<Map<String, dynamic>>>[];
+      final userMatches = emailMatches.isNotEmpty
+          ? emailMatches
+          : documentMatches;
+      if (emailMatches.isEmpty && documentMatches.length > 1) {
+        throw StateError(
+          'Hay varias cuentas asociadas al documento $document.',
+        );
+      }
       accountMatched = accountMatched || userMatches.isNotEmpty;
+      var directoryMatches = await findDirectory(document);
+      final linkedProfiles = [
+        ...documentMatches
+            .where(
+              (profile) => !userMatches.any((user) => user.id == profile.id),
+            )
+            .map((profile) => profile.data() ?? <String, dynamic>{}),
+        ...directoryMatches.map(
+          (profile) => profile.data() ?? <String, dynamic>{},
+        ),
+      ];
       for (final user in userMatches) {
         queueProfile(
           ref: user.reference,
@@ -302,9 +362,9 @@ class _PendingRegistrationsScreenState
           registrationsField: registrationsField,
           record: record,
           defaults: defaults,
+          linkedProfiles: linkedProfiles,
         );
       }
-      var directoryMatches = await findDirectory(document);
       if (directoryMatches.isEmpty) {
         final indexRef = directory.doc(
           'document_${document.replaceAll('/', '_')}',
