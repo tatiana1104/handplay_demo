@@ -1,36 +1,29 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import '../widgets/match_status_label.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../../../core/routing/route_names.dart';
-
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_state.dart';
-import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
+import '../../../tournaments/domain/models/tournament_models.dart';
+import '../../../tournaments/presentation/widgets/tournament_matchday_view.dart';
 
-/// ES: Calendario global de partidos agrupados por fecha.
-/// EN: Global match calendar grouped by date.
+/// ES: Calendario global de partidos con la misma vista de jornadas del torneo.
+/// EN: Global match calendar using the tournament matchday view.
 class CalendarScreen extends StatelessWidget {
-  /// ES: Crea el calendario de partidos.
-  /// EN: Creates the match calendar.
   const CalendarScreen({super.key});
 
-  /// ES: Comprueba si la sesión pertenece a un usuario no público.
-  /// EN: Checks whether the session belongs to a non-public user.
   bool _isRealAuthenticated(BuildContext context) {
     final state = context.watch<AuthBloc>().state;
     if (state is! AuthAuthenticated) return false;
-    return !state.user.roles.any((role) => role == 'publico' || role == 'public');
+    return !state.user.roles.any(
+      (role) => role == 'publico' || role == 'public',
+    );
   }
 
-  /// ES: Muestra el calendario usando solo datos públicos de los partidos.
-  /// EN: Displays the calendar using only public match data.
   @override
   Widget build(BuildContext context) {
-    final matches = FirebaseFirestore.instance.collectionGroup('matches').snapshots();
+    final firestore = FirebaseFirestore.instance;
     return Scaffold(
       appBar: AppBar(title: const Text('Calendario')),
       bottomNavigationBar: AppBottomNavigationBar(
@@ -38,28 +31,94 @@ class CalendarScreen extends StatelessWidget {
         isAuthenticated: _isRealAuthenticated(context),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: matches,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(child: Padding(padding: const EdgeInsets.all(24), child: Text('No se pudo cargar el calendario. Publica las reglas de Firestore y verifica que el usuario haya iniciado sesión.', textAlign: TextAlign.center)));
+        stream: firestore.collectionGroup('matches').snapshots(),
+        builder: (context, matchesSnapshot) {
+          if (matchesSnapshot.hasError) {
+            return const _CalendarMessage(
+              message:
+                  'No se pudo cargar el calendario. Verifica tu conexión y los permisos de Firestore.',
+              icon: Icons.cloud_off_outlined,
+            );
           }
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
-          final docs = [...snapshot.data!.docs]..sort((a, b) => _dateValue(a.data()['date']).compareTo(_dateValue(b.data()['date'])));
-          if (docs.isEmpty) return const Center(child: Text('No hay partidos programados.'));
-          final grouped = <String, List<Map<String, dynamic>>>{};
-          for (final doc in docs) {
-            final data = Map<String, dynamic>.from(doc.data());
-            data['matchId'] = doc.id;
-            data['tournamentId'] = doc.reference.parent.parent?.id;
-            data['homeTeamName'] ??= data['localName'] ?? data['homeTeam'] ?? 'Equipo local';
-            data['awayTeamName'] ??= data['visitorName'] ?? data['awayTeam'] ?? 'Equipo visitante';
-            grouped.putIfAbsent(_dateLabel(data['date']), () => []).add(data);
+          if (!matchesSnapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
           }
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-            children: grouped.entries
-                .map((entry) => _CalendarDay(title: entry.key, matches: entry.value))
-                .toList(),
+
+          final matchesByTournament = <String, List<Map<String, dynamic>>>{};
+          for (final document in matchesSnapshot.data!.docs) {
+            final tournamentId = document.reference.parent.parent?.id;
+            if (tournamentId == null) continue;
+
+            final match = Map<String, dynamic>.from(document.data())
+              ..['id'] = document.id
+              ..['tournamentId'] = tournamentId;
+            matchesByTournament.putIfAbsent(tournamentId, () => []).add(match);
+          }
+
+          if (matchesByTournament.isEmpty) {
+            return const _CalendarMessage(
+              message: 'No hay partidos programados.',
+              icon: Icons.event_note_outlined,
+            );
+          }
+
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: firestore.collection('tournaments').snapshots(),
+            builder: (context, tournamentsSnapshot) {
+              if (tournamentsSnapshot.hasError) {
+                return const _CalendarMessage(
+                  message: 'No se pudieron cargar los torneos del calendario.',
+                  icon: Icons.cloud_off_outlined,
+                );
+              }
+              if (!tournamentsSnapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
+              final tournaments = {
+                for (final document in tournamentsSnapshot.data!.docs)
+                  document.id: Tournament.fromDocument(document),
+              };
+              final tournamentIds =
+                  matchesByTournament.keys
+                      .where(tournaments.containsKey)
+                      .toList()
+                    ..sort(
+                      (a, b) =>
+                          tournaments[a]!.name.compareTo(tournaments[b]!.name),
+                    );
+
+              if (tournamentIds.isEmpty) {
+                return const _CalendarMessage(
+                  message:
+                      'No se encontraron los torneos de los partidos programados.',
+                  icon: Icons.event_busy_outlined,
+                );
+              }
+
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                children: [
+                  for (final tournamentId in tournamentIds) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8, bottom: 10),
+                      child: Text(
+                        tournaments[tournamentId]!.name,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    TournamentMatchdayView(
+                      key: ValueKey(tournamentId),
+                      tournament: tournaments[tournamentId]!,
+                      matches: matchesByTournament[tournamentId]!,
+                      canManage: false,
+                    ),
+                    const SizedBox(height: 20),
+                  ],
+                ],
+              );
+            },
           );
         },
       ),
@@ -67,149 +126,24 @@ class CalendarScreen extends StatelessWidget {
   }
 }
 
-/// ES: Agrupa en una sección los partidos de una fecha.
-/// EN: Groups the matches for one date into a section.
-class _CalendarDay extends StatelessWidget {
-  /// ES: Crea una sección diaria con sus partidos.
-  /// EN: Creates a daily section with its matches.
-  const _CalendarDay({required this.title, required this.matches});
-  final String title;
-  final List<Map<String, dynamic>> matches;
+class _CalendarMessage extends StatelessWidget {
+  const _CalendarMessage({required this.message, required this.icon});
 
-  /// ES: Construye tarjetas navegables para los partidos del día.
-  /// EN: Builds navigable cards for the day's matches.
+  final String message;
+  final IconData icon;
+
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 7, top: 4),
-            child: Text(title, style: Theme.of(context).textTheme.labelMedium),
-          ),
-          ...matches.map((match) => Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => context.go(RouteNames.liveMatch, extra: {...match, 'id': match['matchId'].toString()}),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Align(
-                        alignment: Alignment.topRight,
-                        child: Container(
-                          constraints: const BoxConstraints(maxWidth: 120),
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: matchStatusColor(context, match['status']?.toString()).withValues(alpha: .16),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: matchStatusColor(context, match['status']?.toString()).withValues(alpha: .28)),
-                          ),
-                          child: Text(
-                            matchStatusLabel(match['status']?.toString()),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(color: matchStatusColor(context, match['status']?.toString()), fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(children: [
-                        Expanded(child: _TeamSide(label: 'LOCAL', name: _name(match, true), color: _color(match['homeTeamColor'], Colors.green))),
-                        Column(children: [
-                          if (match['status']?.toString().toLowerCase() == 'finished' || match['status']?.toString().toLowerCase() == 'finalizado')
-                            Text('${match['homeScore'] ?? match['finalHomeScore'] ?? 0} - ${match['awayScore'] ?? match['finalAwayScore'] ?? 0}', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-                          if (match['status']?.toString().toLowerCase() != 'finished' && match['status']?.toString().toLowerCase() != 'finalizado')
-                            Text(_time(match['date']), style: const TextStyle(fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 3),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 105),
-                            child: Text(
-                              match['venue']?.toString() ?? 'Sede por definir',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                            ),
-                          ),
-                        ]),
-                        Expanded(child: Align(alignment: Alignment.centerRight, child: _TeamSide(label: 'VISITANTE', name: _name(match, false), color: _color(match['awayTeamColor'], Colors.deepOrange), alignEnd: true))),
-                      ]),
-                    ],
-                  ),
-                ),
-                ),
-              )),
+          Icon(icon, size: 36, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 12),
+          Text(message, textAlign: TextAlign.center),
         ],
-      );
-
-  /// ES: Resuelve el nombre del equipo local o visitante.
-  /// EN: Resolves the home or away team's display name.
-  String _name(Map<String, dynamic> match, bool home) => match[home ? 'homeTeamName' : 'awayTeamName']?.toString() ?? match[home ? 'homeTeam' : 'awayTeam']?.toString() ?? (home ? 'Equipo local' : 'Equipo visitante');
-
-  /// ES: Convierte un color almacenado o nombre de uniforme a Color.
-  /// EN: Converts a stored color or uniform name into a Color.
-  Color _color(dynamic value, Color fallback) {
-    if (value is int) return Color(value);
-    if (value is String) {
-      final hex = int.tryParse(value.replaceFirst('#', ''), radix: 16);
-      if (hex != null) return Color(value.replaceFirst('#', '').length <= 6 ? 0xFF000000 | hex : hex);
-      const named = {'rojo': Colors.red, 'azul': Colors.blue, 'verde': Colors.green, 'amarillo': Colors.yellow, 'naranja': Colors.orange, 'morado': Colors.purple, 'negro': Colors.black, 'blanco': Colors.white};
-      return named[value.toLowerCase()] ?? fallback;
-    }
-    return fallback;
-  }
-}
-
-
-/// ES: Convierte un valor guardado en fecha para ordenar los partidos.
-/// EN: Converts a stored value into a date for sorting matches.
-DateTime _dateValue(dynamic value) => value is Timestamp ? value.toDate() : DateTime.tryParse(value?.toString() ?? '') ?? DateTime(9999);
-
-/// ES: Formatea una fecha como nombre del día y fecha legible.
-/// EN: Formats a date as a weekday and readable calendar date.
-String _dateLabel(dynamic value) {
-  final date = value is Timestamp ? value.toDate() : DateTime.tryParse(value?.toString() ?? '');
-  if (date == null) return 'Fecha por definir';
-  const weekdays = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
-  const months = ['', 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  return '${weekdays[date.weekday]} ${date.day} de ${months[date.month]}';
-}
-
-/// ES: Extrae la hora de una fecha programada o devuelve una alternativa.
-/// EN: Extracts the scheduled time or returns a fallback label.
-String _time(dynamic value) {
-  final date = value is Timestamp ? value.toDate() : DateTime.tryParse(value?.toString() ?? '');
-  return date == null ? 'Hora por definir' : '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
-}
-
-
-/// ES: Muestra el nombre y color del equipo en un lado del marcador.
-/// EN: Shows a team's name and color on one side of the fixture.
-class _TeamSide extends StatelessWidget {
-  /// ES: Crea la etiqueta de local o visitante.
-  /// EN: Creates a home or away team label.
-  const _TeamSide({required this.label, required this.name, required this.color, this.alignEnd = false});
-  final String label;
-  final String name;
-  final Color color;
-  final bool alignEnd;
-
-  /// ES: Construye la etiqueta alineada según el lado del equipo.
-  /// EN: Builds the label aligned for the team's side.
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-          Row(mainAxisSize: MainAxisSize.min, children: [
-            if (!alignEnd) Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-            if (!alignEnd) const SizedBox(width: 4),
-            Flexible(child: Text(name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
-            if (alignEnd) const SizedBox(width: 4),
-            if (alignEnd) Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          ]),
-        ],
-      );
+      ),
+    ),
+  );
 }

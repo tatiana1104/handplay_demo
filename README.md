@@ -54,6 +54,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 - `public_teams` es una proyección separada para las vistas públicas. Contiene datos deportivos permitidos, no documentos ni datos de contacto de jugadores.
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.
 - La vista de jornadas permite cambiar de fase y fecha, con estad?sticas del d?a y tarjetas de partidos con marcador, sede y estado.
+- El calendario global reutiliza esta vista por torneo, manteniendo sus filtros de fase y jornada independientes.
 - La creación de partidos requiere permisos administrativos del torneo. Los oficiales asignados solo pueden actualizar los campos de operación del partido permitidos por las reglas.
 - La generación de fase 1 no reemplaza partidos ya existentes: bloquea regeneraciones para conservar programación, arbitraje y resultados.
 
