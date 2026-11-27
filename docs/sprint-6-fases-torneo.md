@@ -25,10 +25,10 @@ Configurar torneos por grupos, definir clasificados y permitir que administraci�
 
 **Cómo se realizó:** Se usa un calendario circular que distribuye las parejas en jornadas, con una fecha libre por jornada cuando hay un número impar de equipos. Cada pareja juega ida y vuelta; en torneos por grupos solo se enfrentan equipos del mismo grupo. El número estimado de jornadas se guarda en `phaseOneRounds`.
 
-### 5. Fase 2 manual
-**Qué se realizó:** Se dejó la creación de cruces de fase 2 bajo control del administrador.
+### 5. Avance de fases eliminatorias
+**Qué se realizó:** La administración cierra la fase regular y genera semifinales desde las posiciones finales; después cierra semifinales para crear final y tercer puesto.
 
-**Cómo se realizó:** La configuración solo registra posiciones clasificadas; no crea cruces automáticamente. Esto permite que el administrador decida los enfrentamientos según el reglamento.
+**Cómo se realizó:** El avance exige que todos los partidos de la fase actual estén finalizados y tengan planilla aprobada. Los cuatro primeros se cruzan 1.º vs. 4.º y 2.º vs. 3.º. Tras las semifinales, ganadores y perdedores se enlazan a final y tercer puesto. Los IDs deterministas y la transacción evitan duplicar cruces. Empates eliminatorios requieren tiempo extra y, de continuar, resultado de lanzamientos de 7 m.
 
 ### 6. Correcciones de compilación
 **Qué se realizó:** Se corrigieron tipos numéricos y sintaxis del formulario de configuración.
@@ -36,15 +36,15 @@ Configurar torneos por grupos, definir clasificados y permitir que administraci�
 **Cómo se realizó:** Se convirtió explícitamente el resultado de `clamp()` a `int`, se sustituyó una cascada inválida dentro del ternario por una función local y se movió `helperText` dentro de `InputDecoration`.
 
 ## Resultado
-El administrador puede preparar la fase 1 de un torneo por grupos y conservar la información necesaria para mostrarla en la tabla de posiciones. La fase 2 queda lista para cruces manuales.
+La administración puede preparar la fase 1, congelar la tabla final y avanzar a semifinales, final y partido por el tercer puesto sin regenerar las fases anteriores.
 
 ## Flujo funcional
 
 ```text
 Crear torneo por grupos → definir grupos y posiciones clasificadas
 → cerrar inscripciones → administrador ejecuta asignación
-→ grupos y jornadas de fase 1 → resultados alimentan tabla
-→ administrador crea cruces de fase 2
+→ grupos y jornadas de fase 1 → tabla final
+→ cierre administrativo → semifinales → final y tercer puesto
 ```
 
 ## Reglas de distribución
@@ -65,7 +65,11 @@ Crear torneo por grupos → definir grupos y posiciones clasificadas
 - El formulario exige al menos dos grupos cuando el formato es por grupos.
 - Las posiciones clasificadas se guardan ordenadas y sin duplicados.
 - La acción de fase 1 está disponible a administración cuando la inscripción está cerrada o desactivada, aunque no exista fecha límite.
-- La fase 2 no genera cruces automáticamente: quedan bajo decisión administrativa.
+- Las semifinales se generan con los cuatro primeros de la fase regular (1.º vs. 4.º y 2.º vs. 3.º).
+- La fase final empareja ganadores para la final y perdedores para el tercer puesto.
+- Cada transición requiere partidos finalizados y planillas aprobadas, confirmación administrativa e IDs idempotentes.
+- Las posiciones oficiales se calculan solo con los partidos de fase 1.
+- Un empate eliminatorio requiere tiempo extra y lanzamientos de 7 m con un marcador ganador.
 
 ## Evidencia técnica
 - `lib/features/tournaments/domain/models/tournament_models.dart`
@@ -92,7 +96,9 @@ Crear torneo por grupos → definir grupos y posiciones clasificadas
 - Se guarda `phaseOneGroup` en cada inscripción para mostrar Grupo A, Grupo B, etc. en la tabla.
 - Se calculan enfrentamientos sin repetir parejas y jornadas dentro del grupo correspondiente.
 - Todos-contra-todos usa un grupo general con ida y vuelta y una jornada distinta por fecha; en grupos impares se genera un descanso por jornada.
-- La fase 2 no crea cruces: el administrador conserva el control manual.
+- El cierre de fase regular congela la tabla y genera las dos semifinales.
+- El cierre de semifinales crea la final y el partido por el tercer puesto según los resultados aprobados.
+- Los empates eliminatorios registran la tanda de 7 m después del tiempo extra.
 - Una segunda solicitud de generación no elimina ni reemplaza los partidos existentes.
 - La generación parcial puede limpiarse mediante su identificador sin tocar datos de generaciones previas.
 

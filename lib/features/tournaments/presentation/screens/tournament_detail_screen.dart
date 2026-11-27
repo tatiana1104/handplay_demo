@@ -50,7 +50,6 @@ class TournamentDetailScreen extends StatelessWidget {
   /// EN: Resolves permissions and builds tournament data and actions.
   @override
   Widget build(BuildContext context) {
-    final status = tournament.status.toLowerCase();
     final registrationDeadlinePassed =
         tournament.registrationDeadline != null &&
         DateTime.now().isAfter(tournament.registrationDeadline!);
@@ -163,36 +162,10 @@ class TournamentDetailScreen extends StatelessWidget {
           const SizedBox(height: 8),
           _DetailsCard(tournament: tournament),
           const SizedBox(height: 18),
-          if (isTournamentAdmin && registrationClosed)
-            OutlinedButton.icon(
-              onPressed: () async {
-                try {
-                  await TournamentPhaseService().assignPhaseOne(tournament);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Fase 1 asignada y jornadas generadas.'),
-                      ),
-                    );
-                  }
-                } catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'No se pudo generar la fase 1: ${error.toString()}',
-                        ),
-                      ),
-                    );
-                  }
-                }
-              },
-              icon: const Icon(Icons.auto_awesome),
-              label: Text(
-                tournament.format == 'por_grupos'
-                    ? 'Asignar grupos y generar fase 1'
-                    : 'Generar jornadas fase 1',
-              ),
+          if (isTournamentAdmin)
+            _TournamentPhaseActions(
+              tournament: tournament,
+              registrationClosed: registrationClosed,
             ),
           if (tournament.publicRegistration && canRegisterTeam)
             FilledButton.icon(
@@ -347,6 +320,7 @@ class _MatchesScreen extends StatelessWidget {
             ),
         ],
       ),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
@@ -490,6 +464,137 @@ String _formatTournamentStatus(String status) {
       normalized == 'finalizada')
     return 'Finalizado';
   return 'Por iniciar';
+}
+
+class _TournamentPhaseActions extends StatelessWidget {
+  const _TournamentPhaseActions({
+    required this.tournament,
+    required this.registrationClosed,
+  });
+
+  final Tournament tournament;
+  final bool registrationClosed;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<
+    DocumentSnapshot<Map<String, dynamic>>
+  >(
+    stream: FirebaseFirestore.instance
+        .collection('tournaments')
+        .doc(tournament.id)
+        .snapshots(),
+    builder: (context, snapshot) {
+      final data = snapshot.data?.data() ?? const <String, dynamic>{};
+      final phase = _safeInt(data['currentPhase'], fallback: 1);
+      final phaseOneGenerated = data['phaseOneGeneratedAt'] != null;
+      final actionLabel = switch (phase) {
+        1 when phaseOneGenerated => 'Cerrar fase regular y generar semifinales',
+        2 => 'Cerrar semifinales y generar final',
+        _ => null,
+      };
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            switch (phase) {
+              1 => 'Fase actual: regular',
+              2 => 'Fase actual: semifinales',
+              3 => 'Fase actual: final y tercer puesto',
+              _ => 'Torneo finalizado',
+            },
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          const SizedBox(height: 8),
+          if (registrationClosed && !phaseOneGenerated)
+            OutlinedButton.icon(
+              onPressed: () => _generatePhaseOne(context),
+              icon: const Icon(Icons.auto_awesome),
+              label: Text(
+                tournament.format == 'por_grupos'
+                    ? 'Asignar grupos y generar fase 1'
+                    : 'Generar jornadas fase 1',
+              ),
+            )
+          else if (actionLabel != null)
+            FilledButton.tonalIcon(
+              onPressed: snapshot.hasData
+                  ? () => _confirmAndAdvance(context, phase)
+                  : null,
+              icon: const Icon(Icons.arrow_forward),
+              label: Text(actionLabel),
+            ),
+          if (actionLabel != null)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text(
+                'Solo se avanza cuando todos los partidos estén finalizados y las planillas aprobadas.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Future<void> _generatePhaseOne(BuildContext context) async {
+    try {
+      await TournamentPhaseService().assignPhaseOne(tournament);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Fase 1 asignada y jornadas generadas.')),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo generar la fase 1: $error')),
+      );
+    }
+  }
+
+  Future<void> _confirmAndAdvance(BuildContext context, int phase) async {
+    final title = phase == 1
+        ? 'Cerrar fase regular'
+        : 'Cerrar semifinales';
+    final description = phase == 1
+        ? 'Se tomará la tabla final de la fase regular. Avanzarán los cuatro primeros: 1.º vs. 4.º y 2.º vs. 3.º.'
+        : 'Se usarán los ganadores de las semifinales para la final y los demás equipos jugarán por el tercer puesto.';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(description),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Seguir revisando'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Cerrar fase y avanzar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      final result = await TournamentPhaseService().advancePhase(tournament);
+      if (!context.mounted) return;
+      final message = result.toPhase == 2
+          ? 'Semifinales generadas: 1.º vs. 4.º y 2.º vs. 3.º.'
+          : 'Generadas la final y la disputa por el tercer puesto.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo avanzar de fase: $error')),
+      );
+    }
+  }
 }
 
 /// ES: Convierte identificadores de formato en etiquetas legibles.

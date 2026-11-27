@@ -3,6 +3,19 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../domain/models/tournament_models.dart';
+import '../presentation/utils/standings_calculator.dart';
+
+class PhaseAdvanceResult {
+  const PhaseAdvanceResult({
+    required this.fromPhase,
+    required this.toPhase,
+    required this.createdMatchCount,
+  });
+
+  final int fromPhase;
+  final int toPhase;
+  final int createdMatchCount;
+}
 
 /// Assigns approved teams and creates first-phase round-robin fixtures.
 class TournamentPhaseService {
@@ -121,6 +134,7 @@ class TournamentPhaseService {
       if (writesInBatch > 0) await teamBatch.commit();
 
       await tournamentRef.update({
+        'currentPhase': 1,
         'phaseOneGeneratedAt': FieldValue.serverTimestamp(),
       });
     } catch (error, stackTrace) {
@@ -139,6 +153,377 @@ class TournamentPhaseService {
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
+  }
+
+  Future<PhaseAdvanceResult> advancePhase(Tournament tournament) async {
+    final tournamentRef = _firestore
+        .collection('tournaments')
+        .doc(tournament.id);
+    final tournamentSnapshot = await tournamentRef.get();
+    if (!tournamentSnapshot.exists) {
+      throw StateError('No se encontró el torneo.');
+    }
+
+    final currentPhase =
+        _phaseNumber(tournamentSnapshot.data()?['currentPhase']) ?? 1;
+    if (currentPhase == 1) {
+      return _advanceToSemifinals(tournamentRef);
+    }
+    if (currentPhase == 2) {
+      return _advanceToFinals(tournamentRef);
+    }
+    throw StateError(
+      'El torneo ya está en su fase final o no tiene una transición disponible.',
+    );
+  }
+
+  Future<PhaseAdvanceResult> _advanceToSemifinals(
+    DocumentReference<Map<String, dynamic>> tournamentRef,
+  ) async {
+    final matches = tournamentRef.collection('matches');
+    final phaseOneMatches = (await matches.get()).docs
+        .where((doc) => _phaseNumber(doc.data()['phase']) == 1)
+        .toList();
+    _requireCompletedPhase(phaseOneMatches, 'fase regular');
+    if (phaseOneMatches.isEmpty) {
+      throw StateError('La fase regular todavía no tiene partidos.');
+    }
+
+    final approvedTeams = await tournamentRef
+        .collection('public_teams')
+        .where('status', isEqualTo: 'approved')
+        .get();
+    final standings = calculateStandings(
+      registrations: approvedTeams.docs,
+      matches: phaseOneMatches,
+    );
+    if (standings.length < 4) {
+      throw StateError(
+        'Se necesitan al menos cuatro equipos aprobados para generar semifinales.',
+      );
+    }
+    final qualified = standings.take(4).toList();
+    final standingsSnapshot = [
+      for (var index = 0; index < standings.length; index++)
+        {
+          'position': index + 1,
+          'teamId': standings[index].teamId,
+          'teamName': standings[index].team,
+          'points': standings[index].points,
+          'goalDifference': standings[index].goalDifference,
+          'goalsFor': standings[index].goalsFor,
+        },
+    ];
+    final semifinalOne = matches.doc('phase2_semifinal_1');
+    final semifinalTwo = matches.doc('phase2_semifinal_2');
+    final existingSemifinalOne = await semifinalOne.get();
+    final existingSemifinalTwo = await semifinalTwo.get();
+    if (existingSemifinalOne.exists || existingSemifinalTwo.exists) {
+      throw StateError(
+        'Ya existen partidos de semifinal. No se generaron duplicados.',
+      );
+    }
+
+    await _firestore.runTransaction((transaction) async {
+      final current = await transaction.get(tournamentRef);
+      if (!current.exists ||
+          (_phaseNumber(current.data()?['currentPhase']) ?? 1) != 1) {
+        throw StateError('La fase del torneo cambió; vuelve a cargar la pantalla.');
+      }
+      for (final match in phaseOneMatches) {
+        final fresh = await transaction.get(match.reference);
+        final freshData = fresh.data();
+        if (!fresh.exists ||
+            freshData == null ||
+            !_isApprovedCompletedMatch(freshData) ||
+            !_sameFinalizedResult(match.data(), freshData)) {
+          throw StateError(
+            'Un partido de la fase regular cambió durante el avance. Verifica los resultados e inténtalo otra vez.',
+          );
+        }
+      }
+      final freshSemifinalOne = await transaction.get(semifinalOne);
+      final freshSemifinalTwo = await transaction.get(semifinalTwo);
+      if (freshSemifinalOne.exists || freshSemifinalTwo.exists) {
+        throw StateError('Las semifinales ya fueron generadas.');
+      }
+      transaction.set(
+        semifinalOne,
+        _knockoutMatch(
+          id: semifinalOne.id,
+          phase: 2,
+          stage: 'semifinal',
+          bracket: 'semifinal_1',
+          home: qualified[0],
+          away: qualified[3],
+          sourcePhase: 1,
+        ),
+      );
+      transaction.set(
+        semifinalTwo,
+        _knockoutMatch(
+          id: semifinalTwo.id,
+          phase: 2,
+          stage: 'semifinal',
+          bracket: 'semifinal_2',
+          home: qualified[1],
+          away: qualified[2],
+          sourcePhase: 1,
+        ),
+      );
+      transaction.update(tournamentRef, {
+        'currentPhase': 2,
+        'phaseOneStandings': standingsSnapshot,
+        'phaseTwoGeneratedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    return const PhaseAdvanceResult(
+      fromPhase: 1,
+      toPhase: 2,
+      createdMatchCount: 2,
+    );
+  }
+
+  Future<PhaseAdvanceResult> _advanceToFinals(
+    DocumentReference<Map<String, dynamic>> tournamentRef,
+  ) async {
+    final matches = tournamentRef.collection('matches');
+    final semifinals = (await matches.where('phase', isEqualTo: 2).get()).docs
+        .where((doc) => doc.data()['stage'] == 'semifinal')
+        .toList()
+      ..sort((a, b) => a.id.compareTo(b.id));
+    if (semifinals.length != 2) {
+      throw StateError('No se encontraron las dos semifinales del torneo.');
+    }
+    _requireCompletedPhase(semifinals, 'semifinales');
+    final winners = <String>[];
+    final losers = <String>[];
+    for (final semifinal in semifinals) {
+      final result = _resolveKnockoutMatch(semifinal.data());
+      if (result == null) {
+        throw StateError(
+          'Una semifinal terminó empatada. Registra la prórroga y los lanzamientos de 7 m antes de avanzar.',
+        );
+      }
+      winners.add(result.$1);
+      losers.add(result.$2);
+    }
+
+    final finalMatch = matches.doc('phase3_final');
+    final thirdPlaceMatch = matches.doc('phase3_third_place');
+    final existingFinal = await finalMatch.get();
+    final existingThirdPlace = await thirdPlaceMatch.get();
+    if (existingFinal.exists || existingThirdPlace.exists) {
+      throw StateError(
+        'La final o el partido por el tercer puesto ya existen.',
+      );
+    }
+
+    await _firestore.runTransaction((transaction) async {
+      final current = await transaction.get(tournamentRef);
+      if (!current.exists ||
+          _phaseNumber(current.data()?['currentPhase']) != 2) {
+        throw StateError('La fase del torneo cambió; vuelve a cargar la pantalla.');
+      }
+      final freshResults = <(String, String)>[];
+      for (final semifinal in semifinals) {
+        final fresh = await transaction.get(semifinal.reference);
+        final data = fresh.data();
+        if (!fresh.exists || data == null || !_isApprovedCompletedMatch(data)) {
+          throw StateError(
+            'Una semifinal cambió durante el avance. Verifica sus resultados e inténtalo otra vez.',
+          );
+        }
+        final result = _resolveKnockoutMatch(data);
+        if (result == null) {
+          throw StateError(
+            'Una semifinal necesita un ganador; registra la prórroga y los lanzamientos de 7 m.',
+          );
+        }
+        freshResults.add(result);
+      }
+      final freshFinal = await transaction.get(finalMatch);
+      final freshThirdPlace = await transaction.get(thirdPlaceMatch);
+      if (freshFinal.exists || freshThirdPlace.exists) {
+        throw StateError('La final ya fue generada.');
+      }
+      final winnerOne = _standingFor(semifinals[0].data(), freshResults[0].$1);
+      final winnerTwo = _standingFor(semifinals[1].data(), freshResults[1].$1);
+      final loserOne = _standingFor(semifinals[0].data(), freshResults[0].$2);
+      final loserTwo = _standingFor(semifinals[1].data(), freshResults[1].$2);
+      transaction.set(
+        finalMatch,
+        _knockoutMatch(
+          id: finalMatch.id,
+          phase: 3,
+          stage: 'final',
+          bracket: 'final',
+          home: winnerOne,
+          away: winnerTwo,
+          sourcePhase: 2,
+          sourceMatchIds: [semifinals[0].id, semifinals[1].id],
+        ),
+      );
+      transaction.set(
+        thirdPlaceMatch,
+        _knockoutMatch(
+          id: thirdPlaceMatch.id,
+          phase: 3,
+          stage: 'third_place',
+          bracket: 'third_place',
+          home: loserOne,
+          away: loserTwo,
+          sourcePhase: 2,
+          sourceMatchIds: [semifinals[0].id, semifinals[1].id],
+        ),
+      );
+      transaction.update(tournamentRef, {
+        'currentPhase': 3,
+        'phaseThreeGeneratedAt': FieldValue.serverTimestamp(),
+      });
+    });
+
+    return const PhaseAdvanceResult(
+      fromPhase: 2,
+      toPhase: 3,
+      createdMatchCount: 2,
+    );
+  }
+
+  Map<String, dynamic> _knockoutMatch({
+    required String id,
+    required int phase,
+    required String stage,
+    required String bracket,
+    required StandingEntry home,
+    required StandingEntry away,
+    required int sourcePhase,
+    List<String> sourceMatchIds = const [],
+  }) => {
+    'id': id,
+    'phase': phase,
+    'phaseName': stage,
+    'stage': stage,
+    'bracket': bracket,
+    'sourcePhase': sourcePhase,
+    'sourceMatchIds': sourceMatchIds,
+    'homeTeamId': home.teamId,
+    'homeTeamName': home.team,
+    'awayTeamId': away.teamId,
+    'awayTeamName': away.team,
+    'status': 'scheduled',
+    'createdAt': FieldValue.serverTimestamp(),
+  };
+
+  void _requireCompletedPhase(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> matches,
+    String phaseName,
+  ) {
+    final incomplete = matches.where(
+      (match) => !_isApprovedCompletedMatch(match.data()),
+    );
+    if (incomplete.isNotEmpty) {
+      throw StateError(
+        'No se puede cerrar $phaseName: todos sus partidos deben estar finalizados y tener la planilla aprobada.',
+      );
+    }
+  }
+
+  bool _isApprovedCompletedMatch(Map<String, dynamic> data) {
+    final status = data['status']?.toString().trim().toLowerCase();
+    final lineup = (data['lineupStatus'] ??
+            data['rosterStatus'] ??
+            data['planillaStatus'] ??
+            data['lineup_status'])
+        ?.toString()
+        .trim()
+        .toLowerCase();
+    return const {
+          'finished',
+          'finished_match',
+          'completed',
+          'complete',
+          'finalizado',
+          'finalizada',
+        }.contains(status) &&
+        const {'approved', 'aprobada', 'aprobado'}.contains(lineup);
+  }
+
+  bool _sameFinalizedResult(
+    Map<String, dynamic> original,
+    Map<String, dynamic> current,
+  ) {
+    for (final key in [
+      'finalHomeScore',
+      'finalAwayScore',
+      'homeScore',
+      'awayScore',
+      'shootoutHomeScore',
+      'shootoutAwayScore',
+      'lineupStatus',
+      'rosterStatus',
+      'planillaStatus',
+      'lineup_status',
+    ]) {
+      if (original[key] != current[key]) return false;
+    }
+    return true;
+  }
+
+  (String, String)? _resolveKnockoutMatch(Map<String, dynamic> data) {
+    final homeId = data['homeTeamId']?.toString() ??
+        data['homeTeam']?.toString() ??
+        '';
+    final awayId = data['awayTeamId']?.toString() ??
+        data['awayTeam']?.toString() ??
+        '';
+    final homeScore = _score(data['finalHomeScore'] ?? data['homeScore']);
+    final awayScore = _score(data['finalAwayScore'] ?? data['awayScore']);
+    if (homeScore > awayScore) return (homeId, awayId);
+    if (awayScore > homeScore) return (awayId, homeId);
+    final homeShootout = _score(data['shootoutHomeScore']);
+    final awayShootout = _score(data['shootoutAwayScore']);
+    if (homeShootout > awayShootout) return (homeId, awayId);
+    if (awayShootout > homeShootout) return (awayId, homeId);
+    final storedWinner = data['winnerTeamId']?.toString();
+    if (storedWinner == homeId) return (homeId, awayId);
+    if (storedWinner == awayId) return (awayId, homeId);
+    return null;
+  }
+
+  StandingEntry _standingFor(Map<String, dynamic> match, String teamId) {
+    final home = match['homeTeamId']?.toString() ??
+        match['homeTeam']?.toString() ??
+        '';
+    final away = match['awayTeamId']?.toString() ??
+        match['awayTeam']?.toString() ??
+        '';
+    final isHome = teamId == home;
+    final name = isHome
+        ? match['homeTeamName']?.toString() ?? home
+        : match['awayTeamName']?.toString() ?? away;
+    return StandingEntry(
+      teamId: teamId,
+      team: name,
+      played: 0,
+      wins: 0,
+      draws: 0,
+      losses: 0,
+      goalsFor: 0,
+      goalsAgainst: 0,
+      points: 0,
+    );
+  }
+
+  int? _phaseNumber(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '');
+  }
+
+  int _score(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
   Future<void> _claimGeneration(
