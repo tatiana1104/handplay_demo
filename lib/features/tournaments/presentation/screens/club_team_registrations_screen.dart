@@ -99,13 +99,15 @@ class _ClubTeamRegistrationsScreenState
         builder: (context, snapshot) {
           if (snapshot.hasError) {
             final error = snapshot.error;
-            final detail = error is FirebaseException ? ' (${error.code})' : '';
+            final detail = error is FirebaseException
+                ? ' (${error.code}) ${error.message ?? ''}'
+                : '$error';
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
                 child: Text(
                   'No se pudieron cargar las planillas del club$detail. '
-                  'Verifica que las reglas de Firestore estén publicadas.',
+                  'Verifica que las reglas y los índices de Firestore estén publicados.',
                   textAlign: TextAlign.center,
                 ),
               ),

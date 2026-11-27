@@ -226,12 +226,14 @@ class _ClubRegistrationPreviewState extends State<_ClubRegistrationPreview> {
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           final error = snapshot.error;
-          final detail = error is FirebaseException ? ' (${error.code})' : '';
+          final detail = error is FirebaseException
+              ? ' (${error.code}) ${error.message ?? ''}'
+              : ' ($error)';
           return Card(
             child: ListTile(
               title: Text('No se pudieron cargar las planillas$detail.'),
               subtitle: const Text(
-                'Verifica que la cuenta use el correo oficial del club y tenga permisos de lectura.',
+                'Verifica que las reglas y los índices de Firestore estén publicados.',
               ),
               trailing: IconButton(
                 onPressed: widget.onOpenAll,

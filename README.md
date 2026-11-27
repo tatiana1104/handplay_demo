@@ -75,6 +75,14 @@ Después de validar, el despliegue explícito de reglas al proyecto configurado 
 firebase deploy --only firestore:rules --project handplaydemo
 ```
 
+Las consultas globales de planillas del club requieren también el índice de grupo `registrations.clubEmail`:
+
+```powershell
+firebase deploy --only firestore:indexes --project handplaydemo
+```
+
+Espera a que el índice figure como habilitado en Firebase Console antes de volver a probar la pantalla.
+
 ### Estructura de carpetas
 
 Clean Architecture + Feature-First:
