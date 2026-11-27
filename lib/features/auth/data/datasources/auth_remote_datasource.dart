@@ -90,6 +90,9 @@ class AuthRemoteDataSource {
     }
 
     try {
+      final registeredClub = normalizedAccountType == 'club'
+          ? await _findRegisteredClubByEmail(email)
+          : null;
       final credential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -111,6 +114,7 @@ class AuthRemoteDataSource {
         accountType: normalizedAccountType,
         clubName: normalizedClubName,
         representativeName: name.trim(),
+        registeredClub: registeredClub,
       );
       return user;
     } on fb.FirebaseAuthException catch (e) {
@@ -193,13 +197,28 @@ class AuthRemoteDataSource {
     String accountType = 'jugador',
     String? clubName,
     String? representativeName,
+    QueryDocumentSnapshot<Map<String, dynamic>>? registeredClub,
   }) async {
     final users = FirebaseFirestore.instance.collection('users');
     final ref = users.doc(user.uid);
     final existing = await ref.get().timeout(const Duration(seconds: 5));
     final data = existing.data();
+    final registeredClubData = registeredClub?.data();
+    final catalogClubName = registeredClubData?['name']?.toString().trim();
+    final resolvedClubName = catalogClubName?.isNotEmpty == true
+        ? catalogClubName!
+        : clubName?.trim() ?? '';
+    final catalogCoachName = registeredClubData?['coachName']
+        ?.toString()
+        .trim();
+    final resolvedRepresentativeName = catalogCoachName?.isNotEmpty == true
+        ? catalogCoachName!
+        : representativeName?.trim() ?? '';
     final document = documentNumber?.trim().isNotEmpty == true
         ? documentNumber!.trim()
+        : registeredClubData?['coachDocument']?.toString().trim().isNotEmpty ==
+              true
+        ? registeredClubData!['coachDocument'].toString().trim()
         : (data?['document']?.toString().trim().isNotEmpty == true
               ? data!['document'].toString().trim()
               : data?['documentNumber']?.toString().trim());
@@ -220,8 +239,19 @@ class AuthRemoteDataSource {
       'roles': roles.toList(),
       if (document != null && document.isNotEmpty) 'document': document,
       if (document != null && document.isNotEmpty) 'documentNumber': document,
-      if (clubAccount) 'clubName': clubName?.trim() ?? '',
-      if (clubAccount) 'representativeName': representativeName?.trim() ?? '',
+      if (clubAccount) 'clubName': resolvedClubName,
+      if (clubAccount) 'representativeName': resolvedRepresentativeName,
+      if (clubAccount && registeredClub != null) ...{
+        'clubId': registeredClub.id,
+        'clubData': registeredClubData,
+        'clubEmail': registeredClubData?['email'],
+        'coachName': registeredClubData?['coachName'],
+        'coachDocument': registeredClubData?['coachDocument'],
+        'coachEmail': registeredClubData?['coachEmail'],
+        'assistantName': registeredClubData?['assistantName'],
+        'assistantDocument': registeredClubData?['assistantDocument'],
+        'assistantEmail': registeredClubData?['assistantEmail'],
+      },
       if (clubAccount)
         'profileCompletedByRole': {...existingCompletion, 'club': true},
       'correo': FieldValue.delete(),
@@ -260,9 +290,19 @@ class AuthRemoteDataSource {
           'document':
               document ?? data?['document'] ?? data?['documentNumber'] ?? '',
           'email': user.email?.trim().toLowerCase() ?? '',
-          if (clubAccount) 'clubName': clubName?.trim() ?? '',
-          if (clubAccount)
-            'representativeName': representativeName?.trim() ?? '',
+          if (clubAccount) 'clubName': resolvedClubName,
+          if (clubAccount) 'representativeName': resolvedRepresentativeName,
+          if (clubAccount && registeredClub != null) ...{
+            'clubId': registeredClub.id,
+            'clubData': registeredClubData,
+            'clubEmail': registeredClubData?['email'],
+            'coachName': registeredClubData?['coachName'],
+            'coachDocument': registeredClubData?['coachDocument'],
+            'coachEmail': registeredClubData?['coachEmail'],
+            'assistantName': registeredClubData?['assistantName'],
+            'assistantDocument': registeredClubData?['assistantDocument'],
+            'assistantEmail': registeredClubData?['assistantEmail'],
+          },
           'phone': data?['phone'] ?? '',
           'roles': roles.toList(),
           'shirtNumber': data?['shirtNumber'] ?? '',
@@ -270,6 +310,21 @@ class AuthRemoteDataSource {
           'teamName': data?['teamName'] ?? '',
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
+  }
+
+  Future<QueryDocumentSnapshot<Map<String, dynamic>>?>
+  _findRegisteredClubByEmail(String email) async {
+    final clubs = await FirebaseFirestore.instance
+        .collection('clubs')
+        .where('email', isEqualTo: email.trim().toLowerCase())
+        .limit(2)
+        .get();
+    if (clubs.docs.length > 1) {
+      throw const ServerException(
+        'Hay varios clubes registrados con ese correo. Contacta a la liga.',
+      );
+    }
+    return clubs.docs.isEmpty ? null : clubs.docs.single;
   }
 
   /// ES: Combina la lista de roles actual con el campo de rol heredado.

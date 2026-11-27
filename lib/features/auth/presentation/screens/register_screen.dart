@@ -1,12 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/routing/route_names.dart';
+import '../../../teams/data/club_repository.dart';
+import '../../../teams/domain/models/club_model.dart';
 import '../bloc/auth_bloc.dart';
 import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
+import '../widgets/club_account_registration_fields.dart';
 
 /// Recopila los datos y el tipo de cuenta para crear un usuario.
 class RegisterScreen extends StatefulWidget {
@@ -26,6 +30,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
   String _accountType = 'jugador';
   bool _showPassword = false;
   bool _showConfirmation = false;
+  bool _lookingUpClub = false;
+  ClubModel? _existingClub;
+  String? _clubLookupError;
 
   @override
   void dispose() {
@@ -39,19 +46,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   void _register(BuildContext context) {
-    if (_name.text.trim().isEmpty ||
-        _document.text.trim().isEmpty ||
-        _email.text.trim().isEmpty) {
+    final missingEmail = _email.text.trim().isEmpty;
+    final missingPersonDetails =
+        _accountType == 'jugador' &&
+        (_name.text.trim().isEmpty || _document.text.trim().isEmpty);
+    if (missingEmail || missingPersonDetails) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Completa el nombre, documento y correo electrónico.'),
+          content: Text(
+            'Completa el correo electrónico y los datos personales requeridos.',
+          ),
         ),
-      );
-      return;
-    }
-    if (_accountType == 'club' && _clubName.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa el nombre del club.')),
       );
       return;
     }
@@ -59,6 +64,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Las contraseñas no coinciden.')),
       );
+      return;
+    }
+    if (_accountType == 'club') {
+      _registerClub();
       return;
     }
     context.read<AuthBloc>().add(
@@ -71,6 +80,138 @@ class _RegisterScreenState extends State<RegisterScreen> {
         clubName: _clubName.text.trim(),
       ),
     );
+  }
+
+  Future<void> _registerClub() async {
+    setState(() {
+      _lookingUpClub = true;
+      _clubLookupError = null;
+    });
+    try {
+      final club = await ClubRepository().findClubByEmail(_email.text);
+      if (!mounted) return;
+      if (club != null) _applyExistingClub(club);
+      if (club == null && _clubName.text.trim().isEmpty) {
+        setState(() => _lookingUpClub = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ingresa el nombre del club.')),
+        );
+        return;
+      }
+      if (_name.text.trim().isEmpty || _document.text.trim().isEmpty) {
+        setState(() => _lookingUpClub = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Completa el nombre y documento del representante del club.',
+            ),
+          ),
+        );
+        return;
+      }
+      setState(() => _lookingUpClub = false);
+      context.read<AuthBloc>().add(
+        AuthRegisterRequested(
+          name: _name.text,
+          documentNumber: _document.text,
+          email: _email.text,
+          password: _password.text,
+          accountType: 'club',
+          clubName: club?.name ?? _clubName.text.trim(),
+        ),
+      );
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpClub = false;
+        _clubLookupError =
+            'No se pudo consultar el club (${error.code}). Intenta nuevamente.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpClub = false;
+        _clubLookupError = error.toString();
+      });
+    }
+  }
+
+  void _applyExistingClub(ClubModel club) {
+    setState(() {
+      _existingClub = club;
+      _clubLookupError = null;
+      _clubName.text = club.name;
+      if (club.coachName.trim().isNotEmpty) {
+        _name.text = club.coachName;
+      }
+      if (club.coachDocument.trim().isNotEmpty) {
+        _document.text = club.coachDocument;
+      }
+    });
+  }
+
+  Future<void> _searchExistingClub() async {
+    if (_email.text.trim().isEmpty) {
+      setState(() => _clubLookupError = 'Ingresa el correo del club primero.');
+      return;
+    }
+    _clearExistingClubValues();
+    setState(() {
+      _lookingUpClub = true;
+      _clubLookupError = null;
+      _existingClub = null;
+    });
+    try {
+      final club = await ClubRepository().findClubByEmail(_email.text);
+      if (!mounted) return;
+      setState(() => _lookingUpClub = false);
+      if (club == null) {
+        setState(() {
+          _clubLookupError =
+              'No encontramos un club registrado con ese correo. Puedes continuar con el registro del club.';
+        });
+        return;
+      }
+      _applyExistingClub(club);
+    } on FirebaseException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpClub = false;
+        _clubLookupError =
+            'No se pudo consultar el club (${error.code}). Intenta nuevamente.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _lookingUpClub = false;
+        _clubLookupError = error.toString();
+      });
+    }
+  }
+
+  void _onClubNameChanged(String _) {
+    if (_existingClub == null) return;
+    setState(() {
+      _existingClub = null;
+      _clubLookupError = null;
+    });
+  }
+
+  void _onEmailChanged(String _) {
+    if (_existingClub == null && _clubLookupError == null) return;
+    _clearExistingClubValues();
+    setState(() {
+      _existingClub = null;
+      _clubLookupError = null;
+    });
+  }
+
+  void _clearExistingClubValues() {
+    final club = _existingClub;
+    if (club == null) return;
+    if (_clubName.text == club.name) _clubName.clear();
+    if (_name.text == club.coachName) _name.clear();
+    if (_document.text == club.coachDocument) _document.clear();
   }
 
   @override
@@ -87,7 +228,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       },
       child: BlocBuilder<AuthBloc, AuthState>(
         builder: (context, state) {
-          final loading = state is AuthLoading;
+          final loading = state is AuthLoading || _lookingUpClub;
           final isClubAccount = _accountType == 'club';
           return Scaffold(
             backgroundColor: colors.surface,
@@ -170,14 +311,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         if (isClubAccount) ...[
                           const SizedBox(height: 18),
-                          TextField(
-                            controller: _clubName,
-                            enabled: !loading,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'Nombre del club',
-                              prefixIcon: Icon(Icons.shield_outlined),
-                            ),
+                          ClubAccountRegistrationFields(
+                            clubNameController: _clubName,
+                            lookupInProgress: _lookingUpClub,
+                            existingClub: _existingClub,
+                            lookupError: _clubLookupError,
+                            onSearch: _searchExistingClub,
+                            onClubNameChanged: _onClubNameChanged,
                           ),
                         ],
                         const SizedBox(height: 18),
@@ -210,6 +350,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           decoration: const InputDecoration(
                             labelText: 'Correo electrónico de la cuenta',
                           ),
+                          onChanged: _onEmailChanged,
                         ),
                         const SizedBox(height: 18),
                         TextField(

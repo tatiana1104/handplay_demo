@@ -50,8 +50,9 @@ class ProfileScreen extends StatelessWidget {
         ? 'Usuario'
         : user.roles.map(_roleLabel).join(', ');
 
-    if (user == null)
+    if (user == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: FirebaseFirestore.instance
@@ -77,7 +78,7 @@ class ProfileScreen extends StatelessWidget {
         if (storedPrimaryRole != null && storedPrimaryRole.isNotEmpty) {
           roles.add(storedPrimaryRole);
         }
-        final hasRole = (String role) => roles.contains(role);
+        bool hasRole(String role) => roles.contains(role);
         final normalizedRoles = roles
             .map((item) => item.trim().toLowerCase())
             .toSet();
@@ -282,6 +283,13 @@ class ProfileScreen extends StatelessWidget {
                     'clubName',
                     'representativeName',
                     'email',
+                    'clubEmail',
+                    'coachName',
+                    'coachDocument',
+                    'coachEmail',
+                    'assistantName',
+                    'assistantDocument',
+                    'assistantEmail',
                   ]),
                 ),
               const SizedBox(height: 24),
@@ -355,8 +363,15 @@ class ProfileScreen extends StatelessWidget {
   String _fieldLabel(String field) {
     const labels = {
       'clubName': 'Nombre del club',
-      'representativeName': 'Representante',
       'clubEmail': 'Correo del club',
+      'representativeName': 'Representante',
+      'email': 'Correo de acceso',
+      'coachName': 'Entrenador',
+      'coachDocument': 'Documento del entrenador',
+      'coachEmail': 'Correo del entrenador',
+      'assistantName': 'Asistente',
+      'assistantDocument': 'Documento del asistente',
+      'assistantEmail': 'Correo del asistente',
       'teamName': 'Equipo',
       'category': 'Categoría',
       'phone': 'Teléfono',

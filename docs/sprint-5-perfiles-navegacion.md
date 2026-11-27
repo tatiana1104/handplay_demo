@@ -81,6 +81,7 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - Se detectan perfiles ya completos mediante banderas de completitud o datos obligatorios guardados.
 - Se conserva el array de roles existente durante la actualización de perfil.
 - El registro permite crear una cuenta independiente de club con correo/contraseña, nombre del club y datos del representante; queda bajo el rol `club`, separado de jugador y sin permisos de administración.
+- Antes de crear la cuenta de club se busca por el correo oficial en el catálogo `clubs`. Si hay coincidencia única, se precompletan los datos disponibles y se copian al perfil privado, junto con el ID y el documento completo del club; la ficha del perfil muestra también los datos de entrenador y asistente.
 - El banner se incorporó a listado, detalle y alta de árbitros, calendario, equipos y perfil.
 - Visitantes ven Home, Calendario e Iniciar sesión; usuarios autenticados ven Perfil según permisos.
 - Se resolvieron problemas de navegación con `go_router`, `Navigator.push` y limpieza de pila al volver a Home.

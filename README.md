@@ -51,6 +51,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 
 - `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
 - El registro permite crear cuentas independientes de jugador o club. Las cuentas de club guardan el nombre del club, su representante y el correo de acceso con el rol `club`, sin permisos administrativos.
+- Al crear una cuenta de club se busca su correo en el cat?logo oficial; si existe una coincidencia ?nica, se recuperan y asocian sus datos sin duplicar ni modificar el registro del cat?logo.
 - Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
 - `public_teams` es una proyección separada para las vistas públicas. Contiene datos deportivos permitidos, no documentos ni datos de contacto de jugadores.
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.

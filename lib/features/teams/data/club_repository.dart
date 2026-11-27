@@ -22,12 +22,41 @@ class ClubRepository {
       .snapshots()
       .map((snapshot) => snapshot.docs.map(ClubModel.fromDocument).toList());
 
+  /// Finds one registered club by its normalized contact email.
+  Future<ClubModel?> findClubByEmail(String email) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty) return null;
+
+    final snapshot = await _clubs
+        .where('email', isEqualTo: normalizedEmail)
+        .limit(2)
+        .get();
+    if (snapshot.docs.length > 1) {
+      throw StateError(
+        'Hay varios clubes registrados con ese correo. Contacta a la liga.',
+      );
+    }
+    if (snapshot.docs.isEmpty) return null;
+    return ClubModel.fromDocument(snapshot.docs.single);
+  }
+
   /// ES: Crea un club oficial y registra quién lo creó.
   /// EN: Creates an official club and records who created it.
-  Future<void> createClub({required String name, required String email, required String createdBy, String coachName = '', String coachDocument = '', String coachEmail = '', String assistantName = '', String assistantDocument = '', String assistantEmail = ''}) {
+  Future<void> createClub({
+    required String name,
+    required String email,
+    required String createdBy,
+    String coachName = '',
+    String coachDocument = '',
+    String coachEmail = '',
+    String assistantName = '',
+    String assistantDocument = '',
+    String assistantEmail = '',
+  }) {
     final document = _clubs.doc();
     final normalizedEmail = email.trim().toLowerCase();
-    final userId = 'club_${normalizedEmail.replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+    final userId =
+        'club_${normalizedEmail.replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
     final batch = _firestore.batch();
     batch.set(document, {
       'name': name.trim(),
@@ -53,8 +82,16 @@ class ClubRepository {
       'rol': 'club',
       'updatedAt': FieldValue.serverTimestamp(),
     };
-    batch.set(_firestore.collection('users').doc(userId), userData, SetOptions(merge: true));
-    batch.set(_firestore.collection('profile_directory').doc(userId), userData, SetOptions(merge: true));
+    batch.set(
+      _firestore.collection('users').doc(userId),
+      userData,
+      SetOptions(merge: true),
+    );
+    batch.set(
+      _firestore.collection('profile_directory').doc(userId),
+      userData,
+      SetOptions(merge: true),
+    );
     return batch.commit();
   }
 
@@ -62,18 +99,19 @@ class ClubRepository {
   /// EN: Updates a club name without changing its creation metadata.
   Future<void> updateClub(ClubModel club) {
     final normalizedEmail = club.email.trim().toLowerCase();
-    final userId = 'club_${normalizedEmail.replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
+    final userId =
+        'club_${normalizedEmail.replaceAll(RegExp(r'[^a-z0-9]'), '_')}';
     final batch = _firestore.batch();
     batch.update(_clubs.doc(club.id), {
-    'name': club.name.trim(),
-    'email': normalizedEmail,
-    'coachName': club.coachName.trim(),
-    'coachDocument': club.coachDocument.trim(),
-    'coachEmail': club.coachEmail.trim().toLowerCase(),
-    'assistantName': club.assistantName.trim(),
-    'assistantDocument': club.assistantDocument.trim(),
-    'assistantEmail': club.assistantEmail.trim().toLowerCase(),
-    'updatedAt': FieldValue.serverTimestamp(),
+      'name': club.name.trim(),
+      'email': normalizedEmail,
+      'coachName': club.coachName.trim(),
+      'coachDocument': club.coachDocument.trim(),
+      'coachEmail': club.coachEmail.trim().toLowerCase(),
+      'assistantName': club.assistantName.trim(),
+      'assistantDocument': club.assistantDocument.trim(),
+      'assistantEmail': club.assistantEmail.trim().toLowerCase(),
+      'updatedAt': FieldValue.serverTimestamp(),
     });
     batch.set(_firestore.collection('users').doc(userId), {
       'uid': userId,
@@ -94,9 +132,17 @@ class ClubRepository {
     if (normalized.isEmpty) return null;
     final matches = <Map<String, dynamic>>[];
     for (final collection in ['profile_directory', 'users']) {
-      final result = await _firestore.collection(collection).where('document', isEqualTo: normalized).limit(1).get();
+      final result = await _firestore
+          .collection(collection)
+          .where('document', isEqualTo: normalized)
+          .limit(1)
+          .get();
       matches.addAll(result.docs.map((doc) => doc.data()));
-      final byNumber = await _firestore.collection(collection).where('documentNumber', isEqualTo: normalized).limit(1).get();
+      final byNumber = await _firestore
+          .collection(collection)
+          .where('documentNumber', isEqualTo: normalized)
+          .limit(1)
+          .get();
       matches.addAll(byNumber.docs.map((doc) => doc.data()));
     }
     if (matches.isEmpty) return null;
@@ -106,15 +152,15 @@ class ClubRepository {
       profile.addAll(match);
     }
     for (final match in matches) {
-      final name = [
-        match['displayName'],
-        match['nombre'],
-        match['name'],
-        match['fullName'],
-      ].map((value) => value?.toString().trim() ?? '').firstWhere(
-            (value) => value.isNotEmpty,
-            orElse: () => '',
-          );
+      final name =
+          [
+                match['displayName'],
+                match['nombre'],
+                match['name'],
+                match['fullName'],
+              ]
+              .map((value) => value?.toString().trim() ?? '')
+              .firstWhere((value) => value.isNotEmpty, orElse: () => '');
       if (name.isNotEmpty) {
         profile['displayName'] = name;
         break;
