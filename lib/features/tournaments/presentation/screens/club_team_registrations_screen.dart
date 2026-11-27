@@ -7,7 +7,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_state.dart';
 import '../../data/club_team_registration_repository.dart';
 import '../../domain/models/tournament_models.dart';
-import 'team_registration_screen.dart';
+import 'club_team_registration_detail_screen.dart';
 
 /// ES: Muestra al club sus equipos inscritos y el estado de cada planilla.
 /// EN: Shows a club its registered teams and each form's review status.
@@ -32,54 +32,6 @@ class _ClubTeamRegistrationsScreenState
   /// EN: Caches tournaments to avoid repeated reads when cards rebuild.
   Future<Tournament?> _tournament(String tournamentId) => _tournaments
       .putIfAbsent(tournamentId, () => _repository.getTournament(tournamentId));
-
-  /// ES: Abre la edición solo para estados que admiten corregir la planilla.
-  /// EN: Opens editing only for statuses that allow registration corrections.
-  Future<void> _editRegistration(
-    QueryDocumentSnapshot<Map<String, dynamic>> registration,
-  ) async {
-    final data = registration.data();
-    final tournamentId =
-        data['tournamentId']?.toString() ??
-        registration.reference.parent.parent?.id ??
-        '';
-    if (tournamentId.isEmpty) {
-      _showMessage('No se encontró el torneo asociado a esta planilla.');
-      return;
-    }
-
-    try {
-      final tournament = await _repository.getTournament(tournamentId);
-      if (!mounted) return;
-      if (tournament == null) {
-        _showMessage('El torneo asociado ya no está disponible.');
-        return;
-      }
-
-      await Navigator.of(context).push<void>(
-        MaterialPageRoute(
-          builder: (_) => TeamRegistrationScreen(
-            tournament: tournament,
-            initialRegistration: data,
-            registrationId: registration.id,
-            rejectionReason: data['rejectionReason']?.toString(),
-          ),
-        ),
-      );
-    } on FirebaseException catch (error) {
-      if (mounted) {
-        _showMessage('No se pudo abrir la planilla (${error.code}).');
-      }
-    }
-  }
-
-  /// ES: Muestra errores de consulta sin ocultar fallos de permisos.
-  /// EN: Reports query failures without masking permission errors.
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -150,7 +102,6 @@ class _ClubTeamRegistrationsScreenState
               final registration = registrations[index];
               final data = registration.data();
               final status = data['status']?.toString().toLowerCase() ?? '';
-              final canEdit = status == 'pending' || status == 'rejected';
               final tournamentId =
                   data['tournamentId']?.toString() ??
                   registration.reference.parent.parent?.id ??
@@ -158,24 +109,12 @@ class _ClubTeamRegistrationsScreenState
               final players = data['players'] is List
                   ? (data['players'] as List).length
                   : (data['playerCount'] as num?)?.toInt() ?? 0;
-              final playerList = data['players'] is List
-                  ? (data['players'] as List).whereType<Map>().toList()
-                  : const <Map>[];
-              final clubs = data['clubs'] is List
-                  ? (data['clubs'] as List)
-                        .map((club) => club.toString())
-                        .where((club) => club.trim().isNotEmpty)
-                        .toList()
-                  : <String>[];
-              final coachDetails = [
-                data['coachName']?.toString() ?? '',
-                data['coachEmail']?.toString() ?? '',
-                data['coachPhone']?.toString() ?? '',
-              ].where((value) => value.trim().isNotEmpty).join(' · ');
-
               return Card(
                 margin: EdgeInsets.zero,
-                child: ExpansionTile(
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.description_outlined),
+                  ),
                   title: Text(
                     data['teamName']?.toString().trim().isNotEmpty == true
                         ? data['teamName'].toString()
@@ -186,99 +125,18 @@ class _ClubTeamRegistrationsScreenState
                         ? Future<Tournament?>.value(null)
                         : _tournament(tournamentId),
                     builder: (context, tournamentSnapshot) => Text(
-                      '${tournamentSnapshot.data?.name ?? 'Torneo'} · $players jugadores',
+                      '${tournamentSnapshot.data?.name ?? 'Torneo'} · '
+                      '$players jugadores · ${_statusLabel(status)}',
                     ),
                   ),
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.groups_outlined),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute(
+                      builder: (_) => ClubTeamRegistrationDetailScreen(
+                        registration: registration,
+                      ),
+                    ),
                   ),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _StatusChip(status: status),
-                          if (data['category']?.toString().isNotEmpty == true)
-                            Chip(
-                              label: Text(
-                                data['category'].toString().replaceAll(
-                                  '|',
-                                  ' · ',
-                                ),
-                              ),
-                            ),
-                          if (data['uniformColor']?.toString().isNotEmpty ==
-                              true)
-                            Chip(
-                              label: Text('Uniforme: ${data['uniformColor']}'),
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (clubs.isNotEmpty)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Clubes asociados'),
-                        subtitle: Text(clubs.join(', ')),
-                      ),
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Entrenador'),
-                      subtitle: Text(
-                        coachDetails.isEmpty ? 'No registrado' : coachDetails,
-                      ),
-                    ),
-                    if (playerList.isNotEmpty) ...[
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Plantilla',
-                          style: Theme.of(context).textTheme.titleSmall,
-                        ),
-                      ),
-                      for (final player in playerList)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Text(player['number']?.toString() ?? '--'),
-                          title: Text(
-                            player['name']?.toString() ?? 'Jugador sin nombre',
-                          ),
-                          subtitle: Text(
-                            player['position']?.toString() ?? 'Sin posición',
-                          ),
-                        ),
-                    ],
-                    if (status == 'rejected' &&
-                        data['rejectionReason']?.toString().trim().isNotEmpty ==
-                            true)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Correcciones solicitadas'),
-                        subtitle: Text(
-                          data['rejectionReason'].toString(),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ),
-                    if (canEdit)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: FilledButton.icon(
-                          onPressed: () => _editRegistration(registration),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: Text(
-                            status == 'rejected'
-                                ? 'Corregir y reenviar'
-                                : 'Editar planilla',
-                          ),
-                        ),
-                      ),
-                  ],
                 ),
               );
             },
@@ -289,25 +147,9 @@ class _ClubTeamRegistrationsScreenState
   }
 }
 
-/// ES: Traduce el estado de revisión a una etiqueta visual simple.
-/// EN: Converts a review status into a concise user-facing label.
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-
-  final String status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
-      'approved' => ('Aprobada', Colors.green),
-      'rejected' => ('Rechazada', Theme.of(context).colorScheme.error),
-      'pending' => ('Pendiente de revisión', Colors.orange),
-      _ => ('Estado no disponible', Theme.of(context).colorScheme.outline),
-    };
-    return Chip(
-      avatar: const Icon(Icons.fact_check_outlined, size: 18),
-      label: Text(label),
-      side: BorderSide(color: color),
-    );
-  }
-}
+String _statusLabel(String status) => switch (status) {
+  'approved' => 'Aprobada',
+  'rejected' => 'Rechazada · corregible',
+  'pending' => 'Pendiente',
+  _ => 'Estado no disponible',
+};
