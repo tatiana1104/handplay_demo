@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/compact_action_card.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../domain/models/tournament_models.dart';
 
 class TournamentHighlightsSection extends StatelessWidget {
@@ -488,6 +489,7 @@ class TournamentHighlightsFullScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: FutureBuilder<List<TournamentHighlightEntry>>(
         future: _loadEntries(),
         builder: (context, snapshot) {

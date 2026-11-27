@@ -10,6 +10,7 @@ class TournamentMatchdayView extends StatefulWidget {
     required this.matches,
     required this.canManage,
     this.groupByCalendarDay = false,
+    this.showAllCalendarMatches = false,
     super.key,
   });
 
@@ -17,6 +18,7 @@ class TournamentMatchdayView extends StatefulWidget {
   final List<Map<String, dynamic>> matches;
   final bool canManage;
   final bool groupByCalendarDay;
+  final bool showAllCalendarMatches;
 
   @override
   State<TournamentMatchdayView> createState() => _TournamentMatchdayViewState();
@@ -84,9 +86,17 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
     } else {
       _selectedRound ??= rounds.isEmpty ? null : rounds.first;
     }
-    final selectedMatches = _visibleMatches;
+    final selectedMatches = widget.showAllCalendarMatches
+        ? (List<Map<String, dynamic>>.of(widget.matches)..sort(_compareMatches))
+        : _visibleMatches;
     final summary = _RoundSummary.fromMatches(selectedMatches);
     final colors = Theme.of(context).colorScheme;
+    final matchesByDay = <String, List<Map<String, dynamic>>>{};
+    if (widget.showAllCalendarMatches) {
+      for (final match in selectedMatches) {
+        matchesByDay.putIfAbsent(_calendarDayKey(match), () => []).add(match);
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,31 +116,34 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
           ],
         ),
         const SizedBox(height: 4),
-        DropdownButtonFormField<int>(
-          initialValue: _selectedPhase,
-          decoration: const InputDecoration(
-            labelText: 'Fase',
-            prefixIcon: Icon(Icons.emoji_events_outlined),
-            border: OutlineInputBorder(),
-            contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        if (!widget.showAllCalendarMatches)
+          DropdownButtonFormField<int>(
+            initialValue: _selectedPhase,
+            decoration: const InputDecoration(
+              labelText: 'Fase',
+              prefixIcon: Icon(Icons.emoji_events_outlined),
+              border: OutlineInputBorder(),
+              contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+            items: [
+              for (final phase in phases)
+                DropdownMenuItem(
+                  value: phase,
+                  child: Text(_phaseLabel(phase, _phaseMatchesFor(phase))),
+                ),
+            ],
+            onChanged: (phase) {
+              if (phase == null) return;
+              setState(() {
+                _selectedPhase = phase;
+                _selectedRound = null;
+                _selectedCalendarDay = null;
+              });
+            },
           ),
-          items: [
-            for (final phase in phases)
-              DropdownMenuItem(
-                value: phase,
-                child: Text(_phaseLabel(phase, _phaseMatchesFor(phase))),
-              ),
-          ],
-          onChanged: (phase) {
-            if (phase == null) return;
-            setState(() {
-              _selectedPhase = phase;
-              _selectedRound = null;
-              _selectedCalendarDay = null;
-            });
-          },
-        ),
-        if (widget.groupByCalendarDay && calendarDays.isNotEmpty) ...[
+        if (!widget.showAllCalendarMatches &&
+            widget.groupByCalendarDay &&
+            calendarDays.isNotEmpty) ...[
           const SizedBox(height: 12),
           SizedBox(
             height: 44,
@@ -162,7 +175,7 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
               },
             ),
           ),
-        ] else if (rounds.isNotEmpty) ...[
+        ] else if (!widget.showAllCalendarMatches && rounds.isNotEmpty) ...[
           const SizedBox(height: 12),
           SizedBox(
             height: 44,
@@ -213,6 +226,25 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
               textAlign: TextAlign.center,
             ),
           )
+        else if (widget.showAllCalendarMatches)
+          for (final entry in matchesByDay.entries) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 14, bottom: 4),
+              child: Text(
+                _calendarDayLabel(context, entry.key),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: colors.primary,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            for (final match in entry.value)
+              TournamentMatchCard(
+                tournament: widget.tournament,
+                match: match,
+                canManage: widget.canManage,
+              ),
+          ]
         else
           for (final match in selectedMatches)
             TournamentMatchCard(

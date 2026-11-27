@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/info_value_row.dart';
 import '../../../../shared/widgets/metric_tile.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../tournaments/domain/models/tournament_models.dart';
 import '../../domain/team_stats_calculator.dart';
 import 'team_detail_screen.dart';
@@ -41,6 +42,7 @@ class PlayerProfileScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Ficha del jugador')),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('tournaments').doc(tournament.id).collection('matches').snapshots(),
         builder: (context, snapshot) {
@@ -123,4 +125,3 @@ class PlayerProfileScreen extends StatelessWidget {
   /// EN: Masks the identity document while keeping its last four characters visible.
   String _maskDocument(String value) => value.length <= 4 ? value : '${'•' * (value.length - 4)}${value.substring(value.length - 4)}';
 }
-

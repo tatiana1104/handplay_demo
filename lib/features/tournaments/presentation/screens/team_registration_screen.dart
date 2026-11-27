@@ -1,7 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../teams/data/club_repository.dart';
 import '../../../teams/domain/models/club_model.dart';
 import '../../data/team_registration_service.dart';
@@ -33,7 +33,6 @@ class TeamRegistrationScreen extends StatefulWidget {
 class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _team = TextEditingController();
-  final _club = TextEditingController();
   final _clubs = <String>[];
   final _coach = TextEditingController();
   final _coachDocument = TextEditingController();
@@ -56,7 +55,19 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
     final data = widget.initialRegistration;
     if (data == null) return;
     _team.text = data['teamName']?.toString() ?? '';
-    _club.text = data['clubName']?.toString() ?? '';
+    final clubs = data['clubs'];
+    if (clubs is List) {
+      _clubs.addAll(
+        clubs.map((club) => club.toString()).where((club) => club.isNotEmpty),
+      );
+    } else {
+      _clubs.addAll(
+        (data['clubName']?.toString() ?? '')
+            .split(',')
+            .map((club) => club.trim())
+            .where((club) => club.isNotEmpty),
+      );
+    }
     _coach.text = data['coachName']?.toString() ?? '';
     _coachDocument.text = data['coachDocument']?.toString() ?? '';
     _phone.text = data['coachPhone']?.toString() ?? '';
@@ -84,7 +95,6 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   void dispose() {
     for (final controller in [
       _team,
-      _club,
       _coach,
       _coachDocument,
       _phone,
@@ -190,19 +200,6 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
     setState(() => _players.add(result));
   }
 
-  /// ES: Agrega un club no vacío y descarta duplicados sin distinguir mayúsculas.
-  /// EN: Adds a non-empty club and ignores case-insensitive duplicates.
-  void _addClub() {
-    final club = _club.text.trim();
-    if (club.isEmpty ||
-        _clubs.any((item) => item.toLowerCase() == club.toLowerCase()))
-      return;
-    setState(() {
-      _clubs.add(club);
-      _club.clear();
-    });
-  }
-
   /// ES: Agrega un club oficial seleccionado, evitando duplicados.
   /// EN: Adds a selected official club while preventing duplicates.
   void _addOfficialClub(String club) {
@@ -222,7 +219,14 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   /// ES: Valida y guarda la solicitud en Firestore, y comunica el resultado.
   /// EN: Validates and saves the request to Firestore, then reports the outcome.
   Future<void> _submit() async {
-    _addClub();
+    final existingStatus =
+        widget.initialRegistration?['status']?.toString().toLowerCase();
+    if (widget.registrationId != null &&
+        existingStatus != 'pending' &&
+        existingStatus != 'rejected') {
+      _show('Esta planilla ya no admite modificaciones desde la cuenta del club.');
+      return;
+    }
     final deadline = widget.tournament.registrationDeadline;
     if (widget.registrationId == null &&
         deadline != null &&
@@ -397,13 +401,20 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   Widget build(BuildContext context) => StreamBuilder<List<ClubModel>>(
     stream: _officialClubsStream,
     builder: (context, snapshot) => Scaffold(
-      appBar: AppBar(title: const Text('Inscribir tu equipo')),
+      appBar: AppBar(
+        title: Text(
+          widget.registrationId == null
+              ? 'Inscribir tu equipo'
+              : 'Editar planilla',
+        ),
+      ),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: TeamRegistrationForm(
         tournament: widget.tournament,
         rejectionReason: widget.rejectionReason,
+        isEditing: widget.registrationId != null,
         formKey: _formKey,
         teamController: _team,
-        clubController: _club,
         coachController: _coach,
         coachDocumentController: _coachDocument,
         phoneController: _phone,
@@ -418,7 +429,6 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
         uniformColor: _color,
         accepted: _accepted,
         saving: _saving,
-        onAddClub: _addClub,
         onAddOfficialClub: _addOfficialClub,
         onRemoveClub: _removeClub,
         onLoadExistingCoach: _loadExistingCoach,

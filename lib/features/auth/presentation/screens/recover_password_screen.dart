@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/routing/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../bloc/auth_bloc.dart';
 import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
@@ -60,6 +61,9 @@ class _RecoverPasswordScreenState extends State<RecoverPasswordScreen> {
         final loading = state is AuthLoading;
         return Scaffold(
           backgroundColor: colorScheme.surface,
+          bottomNavigationBar: const AppBottomNavigationBar(
+            selectedIndex: null,
+          ),
           body: SafeArea(
             child: Center(
               child: SingleChildScrollView(

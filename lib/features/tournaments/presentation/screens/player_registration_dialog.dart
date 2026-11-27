@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
+
 import 'player_registration_form.dart';
 
 /// ES: Administra el alta de un jugador y devuelve sus datos al equipo.
@@ -326,25 +328,32 @@ class _PlayerRegistrationDialogState extends State<PlayerRegistrationDialog> {
       onGenderChanged: (value) => setState(() => _gender = value),
       onSearchExisting: _loadExistingPlayer,
     ),
-    bottomNavigationBar: SafeArea(
-      minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-      child: Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancelar'),
-            ),
+    bottomNavigationBar: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Cancelar'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _submit,
+                  child: const Text('Agregar jugador'),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: FilledButton(
-              onPressed: _submit,
-              child: const Text('Agregar jugador'),
-            ),
-          ),
-        ],
-      ),
+        ),
+        const AppBottomNavigationBar(selectedIndex: null),
+      ],
     ),
   );
 }

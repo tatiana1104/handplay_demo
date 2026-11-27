@@ -53,9 +53,9 @@ class TeamRegistrationService {
         ? registrations.doc()
         : registrations.doc(registrationId);
     final teamData = {
-      'id': registration.id,
-      'tournamentId': tournamentId,
-      'registrationId': registration.id,
+      if (registrationId == null) 'id': registration.id,
+      if (registrationId == null) 'tournamentId': tournamentId,
+      if (registrationId == null) 'registrationId': registration.id,
       'teamName': teamName.trim(),
       'clubName': clubs.join(', '),
       'clubs': List<String>.from(clubs),
@@ -78,9 +78,10 @@ class TeamRegistrationService {
 
     registrationBatch.set(registration, {
       ...teamData,
-      'verificationMessage':
-          'Solicitud recibida. Debes esperar a que el administrador verifique la información.',
       'termsAccepted': true,
+      if (registrationId == null)
+        'verificationMessage':
+            'Solicitud recibida. Debes esperar a que el administrador verifique la información.',
     }, SetOptions(merge: true));
 
     await registrationBatch.commit().timeout(

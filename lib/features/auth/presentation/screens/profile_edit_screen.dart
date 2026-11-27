@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
+
 /// ES: Edita datos comunes y campos específicos de cada rol.
 /// EN: Edits shared profile information and fields specific to each role.
 class ProfileEditScreen extends StatefulWidget {
@@ -30,7 +32,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   late final Set<String> _roles;
   bool get _isPlayer => _roles.contains('jugador') || _roles.contains('player');
   bool get _isCoach => _roles.contains('entrenador') || _roles.contains('coach');
-  bool get _isReferee => _roles.contains('arbitro') || _roles.contains('referee') || _roles.contains('árbitro');
 
   /// ES: Restaura los datos y determina qué secciones de rol mostrar.
   /// EN: Restores profile values and determines which role sections to show.
@@ -85,8 +86,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       if (_isCoach) {
         updates['teamName'] = _teamName.text.trim();
       }
-      if (_isReferee) {
-      }
       final firestore = FirebaseFirestore.instance;
       final normalizedName = _name.text.trim();
       await firestore.collection('users').doc(widget.userId).set(updates, SetOptions(merge: true));
@@ -130,6 +129,7 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Editar perfil')),
+    bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
     body: ListView(padding: const EdgeInsets.all(24), children: [
       _field('Nombre completo', _name),
       _field('Teléfono', _phone, keyboardType: TextInputType.phone),
@@ -143,9 +143,6 @@ class _ProfileEditScreenState extends State<ProfileEditScreen> {
       if (_isCoach) ...[
         _sectionTitle(context, 'Información de entrenador'),
         _field('Equipo', _teamName),
-      ],
-      if (_isReferee) ...[
-        _sectionTitle(context, 'Información de árbitro'),
       ],
       const SizedBox(height: 8),
       FilledButton.icon(onPressed: _saving ? null : _save, icon: const Icon(Icons.save_outlined), label: Text(_saving ? 'Guardando...' : 'Guardar cambios')),
@@ -209,6 +206,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Cambiar contraseña')),
+    bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
     body: ListView(padding: const EdgeInsets.all(24), children: [
       TextField(controller: _current, obscureText: !_showCurrent, decoration: InputDecoration(labelText: 'Contraseña actual', border: const OutlineInputBorder(), suffixIcon: IconButton(tooltip: _showCurrent ? 'Ocultar contraseña' : 'Mostrar contraseña', onPressed: () => setState(() => _showCurrent = !_showCurrent), icon: Icon(_showCurrent ? Icons.visibility_off_outlined : Icons.visibility_outlined)))),
       const SizedBox(height: 14),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/routing/route_names.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../teams/data/club_repository.dart';
 import '../../../teams/domain/models/club_model.dart';
 import '../bloc/auth_bloc.dart';
@@ -101,8 +102,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       });
       context.read<AuthBloc>().add(
         AuthRegisterRequested(
-          name: club.coachName,
-          documentNumber: club.coachDocument,
+          name: '',
+          documentNumber: '',
           email: _email.text,
           password: _password.text,
           accountType: 'club',
@@ -192,6 +193,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
           final isClubAccount = _accountType == 'club';
           return Scaffold(
             backgroundColor: colors.surface,
+            bottomNavigationBar: const AppBottomNavigationBar(
+              selectedIndex: null,
+            ),
             body: SafeArea(
               child: Center(
                 child: SingleChildScrollView(

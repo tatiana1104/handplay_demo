@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../domain/models/tournament_models.dart';
 import '../utils/standings_calculator.dart';
 
@@ -106,6 +107,7 @@ class TournamentStandingsFullScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Tabla de posiciones')),
+    bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
     body: TournamentStandingsData(
       tournament: tournament,
       builder: (rows) {

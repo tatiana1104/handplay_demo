@@ -10,6 +10,7 @@ import '../../domain/entities/app_user.dart';
 import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../../core/routing/route_names.dart';
 import 'profile_completion_screen.dart';
+import '../widgets/club_account_profile_section.dart';
 
 /// Vista de la cuenta actualmente autenticada.
 /// Firebase Auth es la fuente de verdad para el correo y el nombre visible.
@@ -51,7 +52,10 @@ class ProfileScreen extends StatelessWidget {
         : user.roles.map(_roleLabel).join(', ');
 
     if (user == null) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+        bottomNavigationBar: AppBottomNavigationBar(selectedIndex: null),
+      );
     }
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -108,6 +112,8 @@ class ProfileScreen extends StatelessWidget {
             normalizedRoles.contains('publico') ||
             normalizedRoles.contains('public') ||
             normalizedRoles.contains('público');
+        final isClubOnly = hasRole('club') &&
+            normalizedRoles.every((item) => item == 'club');
         final hasDocument =
             profile['documentNumber']?.toString().trim().isNotEmpty == true;
         final hasPlayerData =
@@ -204,13 +210,14 @@ class ProfileScreen extends StatelessWidget {
                   subtitle: Text(currentDisplayName),
                 ),
               ),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.badge_outlined),
-                  title: const Text('Número de documento'),
-                  subtitle: Text(documentNumber),
+              if (!hasRole('club'))
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.badge_outlined),
+                    title: const Text('Número de documento'),
+                    subtitle: Text(documentNumber),
+                  ),
                 ),
-              ),
               Card(
                 child: ListTile(
                   leading: const Icon(Icons.email_outlined),
@@ -219,7 +226,8 @@ class ProfileScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
+              if (!isClubOnly)
+                Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
@@ -274,24 +282,12 @@ class ProfileScreen extends StatelessWidget {
                     'teamName',
                   ]),
                 ),
-              if (hasRole('club'))
-                _roleButton(
-                  context,
-                  'Club',
-                  Icons.shield_outlined,
-                  () => _showRoleSheet(context, 'Ficha del club', profile, [
-                    'clubName',
-                    'representativeName',
-                    'email',
-                    'clubEmail',
-                    'coachName',
-                    'coachDocument',
-                    'coachEmail',
-                    'assistantName',
-                    'assistantDocument',
-                    'assistantEmail',
-                  ]),
+              if (hasRole('club')) ...[
+                ClubAccountProfileSection(
+                  clubId: profile['clubId']?.toString() ?? '',
+                  clubEmail: profile['clubEmail']?.toString() ?? currentEmail,
                 ),
+              ],
               const SizedBox(height: 24),
               OutlinedButton.icon(
                 onPressed: () =>
@@ -365,6 +361,8 @@ class ProfileScreen extends StatelessWidget {
       'clubName': 'Nombre del club',
       'clubEmail': 'Correo del club',
       'representativeName': 'Representante',
+      'representativeDocument': 'Documento del representante',
+      'representativeEmail': 'Correo del representante',
       'email': 'Correo de acceso',
       'coachName': 'Entrenador',
       'coachDocument': 'Documento del entrenador',

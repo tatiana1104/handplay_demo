@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/routing/route_names.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 
 /// ES: Recopila los campos de perfil requeridos para el rol seleccionado.
 /// EN: Collects profile fields required for the selected account role.
@@ -23,7 +24,6 @@ class ProfileCompletionScreen extends StatefulWidget {
 class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _documentController = TextEditingController();
-  final _clubNameController = TextEditingController();
   final _shirtController = TextEditingController();
   final _positionController = TextEditingController();
   static const _playerPositions = [
@@ -42,7 +42,6 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   @override
   void dispose() {
     _documentController.dispose();
-    _clubNameController.dispose();
     _shirtController.dispose();
     _positionController.dispose();
     super.dispose();
@@ -115,8 +114,6 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
         'email': currentUser.email,
         'nombre': existingData['nombre'] ?? currentUser.displayName ?? '',
         'documentNumber': _documentController.text.trim(),
-        if (normalizedRole == 'club')
-          'clubName': _clubNameController.text.trim(),
         if (normalizedRole == 'jugador') ...{
           'shirtNumber': int.parse(_shirtController.text.trim()),
           'position': _positionController.text.trim(),
@@ -181,9 +178,9 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
       'player' || 'jugador' => true,
       _ => false,
     };
-    final isClub = widget.role.trim().toLowerCase() == 'club';
     return Scaffold(
       appBar: AppBar(title: const Text('Completa tu perfil')),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: Form(
         key: _formKey,
         child: ListView(
@@ -201,20 +198,6 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
                   ? 'Ingresa tu documento'
                   : null,
             ),
-            if (isClub) ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _clubNameController,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(
-                  labelText: 'Nombre del club',
-                  border: OutlineInputBorder(),
-                ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Ingresa el nombre del club'
-                    : null,
-              ),
-            ],
             if (isPlayer) ...[
               const SizedBox(height: 14),
               TextFormField(

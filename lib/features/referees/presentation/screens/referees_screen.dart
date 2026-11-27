@@ -849,6 +849,7 @@ class RoleProfileScreen extends StatelessWidget {
         'No registrado';
     return Scaffold(
       appBar: AppBar(title: Text(title)),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1092,6 +1093,7 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Nuevo árbitro')),
+    bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
     body: Form(
       key: _formKey,
       child: ListView(

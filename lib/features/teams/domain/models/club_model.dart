@@ -5,11 +5,27 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 class ClubModel {
   /// ES: Crea un club con su ID de Firestore y nombre visible.
   /// EN: Creates a club with its Firestore ID and display name.
-  const ClubModel({required this.id, required this.name, this.email = '', this.coachName = '', this.coachDocument = '', this.coachEmail = '', this.assistantName = '', this.assistantDocument = '', this.assistantEmail = ''});
+  const ClubModel({
+    required this.id,
+    required this.name,
+    this.email = '',
+    this.representativeName = '',
+    this.representativeDocument = '',
+    this.representativeEmail = '',
+    this.coachName = '',
+    this.coachDocument = '',
+    this.coachEmail = '',
+    this.assistantName = '',
+    this.assistantDocument = '',
+    this.assistantEmail = '',
+  });
 
   final String id;
   final String name;
   final String email;
+  final String representativeName;
+  final String representativeDocument;
+  final String representativeEmail;
   final String coachName;
   final String coachDocument;
   final String coachEmail;
@@ -21,17 +37,24 @@ class ClubModel {
   /// EN: Converts a document from the `clubs` collection into a model.
   factory ClubModel.fromDocument(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
-  ) {
+  ) => ClubModel.fromMap(document.id, document.data());
+
+  /// ES: Construye un club desde sus campos Firestore, incluyendo formatos antiguos.
+  /// EN: Builds a club from Firestore fields while supporting legacy documents.
+  factory ClubModel.fromMap(String id, Map<String, dynamic> data) {
     return ClubModel(
-      id: document.id,
-      name: document.data()['name']?.toString() ?? '',
-      email: document.data()['email']?.toString() ?? '',
-      coachName: document.data()['coachName']?.toString() ?? '',
-      coachDocument: document.data()['coachDocument']?.toString() ?? '',
-      coachEmail: document.data()['coachEmail']?.toString() ?? '',
-      assistantName: document.data()['assistantName']?.toString() ?? '',
-      assistantDocument: document.data()['assistantDocument']?.toString() ?? '',
-      assistantEmail: document.data()['assistantEmail']?.toString() ?? '',
+      id: id,
+      name: data['name']?.toString() ?? '',
+      email: data['email']?.toString() ?? '',
+      representativeName: data['representativeName']?.toString() ?? '',
+      representativeDocument: data['representativeDocument']?.toString() ?? '',
+      representativeEmail: data['representativeEmail']?.toString() ?? '',
+      coachName: data['coachName']?.toString() ?? '',
+      coachDocument: data['coachDocument']?.toString() ?? '',
+      coachEmail: data['coachEmail']?.toString() ?? '',
+      assistantName: data['assistantName']?.toString() ?? '',
+      assistantDocument: data['assistantDocument']?.toString() ?? '',
+      assistantEmail: data['assistantEmail']?.toString() ?? '',
     );
   }
 }

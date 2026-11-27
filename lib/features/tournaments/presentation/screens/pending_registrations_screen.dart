@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../data/public_team_projection.dart';
 
 /// ES: Permite revisar y decidir sobre las inscripciones de un torneo.
@@ -297,6 +298,7 @@ class _PendingRegistrationsScreenState
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Solicitudes pendientes')),
+    bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
     body: SafeArea(
       bottom: true,
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -650,6 +652,7 @@ class _RegistrationDetailScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Inscripción completa')),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [

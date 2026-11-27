@@ -120,7 +120,6 @@ class AuthRemoteDataSource {
         documentNumber: documentNumber.trim(),
         accountType: normalizedAccountType,
         clubName: normalizedClubName,
-        representativeName: name.trim(),
         registeredClub: registeredClub,
       );
       return user;
@@ -203,7 +202,6 @@ class AuthRemoteDataSource {
     String? documentNumber,
     String accountType = 'jugador',
     String? clubName,
-    String? representativeName,
     QueryDocumentSnapshot<Map<String, dynamic>>? registeredClub,
   }) async {
     final users = FirebaseFirestore.instance.collection('users');
@@ -215,20 +213,15 @@ class AuthRemoteDataSource {
     final resolvedClubName = catalogClubName?.isNotEmpty == true
         ? catalogClubName!
         : clubName?.trim() ?? '';
-    final catalogCoachName = registeredClubData?['coachName']
-        ?.toString()
-        .trim();
-    final resolvedRepresentativeName = catalogCoachName?.isNotEmpty == true
-        ? catalogCoachName!
-        : representativeName?.trim() ?? '';
-    final document = documentNumber?.trim().isNotEmpty == true
-        ? documentNumber!.trim()
-        : registeredClubData?['coachDocument']?.toString().trim().isNotEmpty ==
-              true
-        ? registeredClubData!['coachDocument'].toString().trim()
-        : (data?['document']?.toString().trim().isNotEmpty == true
+    final document = accountType == 'club'
+        ? (data?['document']?.toString().trim().isNotEmpty == true
               ? data!['document'].toString().trim()
-              : data?['documentNumber']?.toString().trim());
+              : data?['documentNumber']?.toString().trim())
+        : (documentNumber?.trim().isNotEmpty == true
+              ? documentNumber!.trim()
+              : (data?['document']?.toString().trim().isNotEmpty == true
+                    ? data!['document'].toString().trim()
+                    : data?['documentNumber']?.toString().trim()));
     final existingRoles = _rolesFromProfile(data);
     final roles = {...existingRoles, if (existingRoles.isEmpty) accountType};
     final existingCompletion =
@@ -247,11 +240,15 @@ class AuthRemoteDataSource {
       if (document != null && document.isNotEmpty) 'document': document,
       if (document != null && document.isNotEmpty) 'documentNumber': document,
       if (clubAccount) 'clubName': resolvedClubName,
-      if (clubAccount) 'representativeName': resolvedRepresentativeName,
       if (clubAccount && registeredClub != null) ...{
         'clubId': registeredClub.id,
-        'clubData': registeredClubData,
         'clubEmail': registeredClubData?['email'],
+        'representativeName':
+            registeredClubData?['representativeName'] ?? '',
+        'representativeDocument':
+            registeredClubData?['representativeDocument'] ?? '',
+        'representativeEmail':
+            registeredClubData?['representativeEmail'] ?? '',
         'coachName': registeredClubData?['coachName'],
         'coachDocument': registeredClubData?['coachDocument'],
         'coachEmail': registeredClubData?['coachEmail'],
@@ -297,19 +294,6 @@ class AuthRemoteDataSource {
           'document':
               document ?? data?['document'] ?? data?['documentNumber'] ?? '',
           'email': user.email?.trim().toLowerCase() ?? '',
-          if (clubAccount) 'clubName': resolvedClubName,
-          if (clubAccount) 'representativeName': resolvedRepresentativeName,
-          if (clubAccount && registeredClub != null) ...{
-            'clubId': registeredClub.id,
-            'clubData': registeredClubData,
-            'clubEmail': registeredClubData?['email'],
-            'coachName': registeredClubData?['coachName'],
-            'coachDocument': registeredClubData?['coachDocument'],
-            'coachEmail': registeredClubData?['coachEmail'],
-            'assistantName': registeredClubData?['assistantName'],
-            'assistantDocument': registeredClubData?['assistantDocument'],
-            'assistantEmail': registeredClubData?['assistantEmail'],
-          },
           'phone': data?['phone'] ?? '',
           'roles': roles.toList(),
           'shirtNumber': data?['shirtNumber'] ?? '',

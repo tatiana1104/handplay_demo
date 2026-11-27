@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../data/tournament_repository.dart';
 import '../../domain/models/tournament_models.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../domain/tournament_constants.dart';
 import '../../domain/tournament_permissions.dart';
 
@@ -279,6 +280,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       appBar: AppBar(
         title: Text(widget.isEditing ? 'Editar torneo' : 'Nuevo torneo'),
       ),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: Form(
         key: _formKey,
         child: ListView(

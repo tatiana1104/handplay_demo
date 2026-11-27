@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/info_value_row.dart';
 import '../../../../shared/widgets/metric_tile.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../tournaments/domain/models/tournament_models.dart';
 import '../../../tournaments/presentation/utils/standings_calculator.dart';
 import '../../domain/team_stats_calculator.dart';
@@ -41,6 +42,7 @@ class TeamDetailScreen extends StatelessWidget {
     final tournamentRef = FirebaseFirestore.instance.collection('tournaments').doc(tournament.id);
     return Scaffold(
       appBar: AppBar(title: Text(teamName, overflow: TextOverflow.ellipsis)),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: tournamentRef.collection('public_teams').snapshots(),
         builder: (context, registrations) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(

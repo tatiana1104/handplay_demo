@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/detail_summary_card.dart';
 import '../../../../shared/widgets/metric_tile.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../data/team_repository.dart';
 import '../../domain/models/club_model.dart';
 
@@ -43,6 +44,7 @@ class ClubDetailScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(club.name)),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: FutureBuilder<List<Map<String, dynamic>>>(
         future: _teamsFuture,
         builder: (context, snapshot) {
@@ -54,6 +56,10 @@ class ClubDetailScreen extends StatelessWidget {
               club.coachName.trim().isNotEmpty ||
               club.coachDocument.trim().isNotEmpty ||
               club.coachEmail.trim().isNotEmpty;
+          final hasRepresentativeInformation =
+              club.representativeName.trim().isNotEmpty ||
+              club.representativeDocument.trim().isNotEmpty ||
+              club.representativeEmail.trim().isNotEmpty;
           final hasAssistantInformation =
               club.assistantName.trim().isNotEmpty ||
               club.assistantDocument.trim().isNotEmpty ||
@@ -103,11 +109,28 @@ class ClubDetailScreen extends StatelessWidget {
                   ),
                 ),
               if (club.email.trim().isNotEmpty) const SizedBox(height: 16),
-              if (hasCoachInformation || hasAssistantInformation)
+              if (hasRepresentativeInformation ||
+                  hasCoachInformation ||
+                  hasAssistantInformation)
                 Card(
                   margin: EdgeInsets.zero,
                   child: Column(
                     children: [
+                      if (hasRepresentativeInformation)
+                        ListTile(
+                          leading: const Icon(Icons.person_outline),
+                          title: Text(
+                            club.representativeName.trim().isEmpty
+                                ? 'Representante'
+                                : club.representativeName,
+                          ),
+                          subtitle: Text(
+                            [
+                              club.representativeDocument,
+                              club.representativeEmail,
+                            ].where((value) => value.trim().isNotEmpty).join(' · '),
+                          ),
+                        ),
                       if (hasCoachInformation)
                         ListTile(
                           leading: const Icon(Icons.sports_outlined),
@@ -139,7 +162,9 @@ class ClubDetailScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-              if (hasCoachInformation || hasAssistantInformation)
+              if (hasRepresentativeInformation ||
+                  hasCoachInformation ||
+                  hasAssistantInformation)
                 const SizedBox(height: 16),
               const SectionHeader('Listado de jugadores'),
               const SizedBox(height: 8),

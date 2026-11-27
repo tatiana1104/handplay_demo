@@ -99,11 +99,19 @@ class CalendarScreen extends StatelessWidget {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'Todos los partidos programados, agrupados por torneo y fecha.',
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
                   for (final tournamentId in tournamentIds) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 10),
                       child: Text(
-                        tournaments[tournamentId]!.name,
+                        '${tournaments[tournamentId]!.name} · '
+                        '${matchesByTournament[tournamentId]!.length} partidos',
                         style: Theme.of(context).textTheme.titleMedium
                             ?.copyWith(fontWeight: FontWeight.w800),
                       ),
@@ -113,7 +121,7 @@ class CalendarScreen extends StatelessWidget {
                       tournament: tournaments[tournamentId]!,
                       matches: matchesByTournament[tournamentId]!,
                       canManage: false,
-                      groupByCalendarDay: true,
+                      showAllCalendarMatches: true,
                     ),
                     const SizedBox(height: 20),
                   ],

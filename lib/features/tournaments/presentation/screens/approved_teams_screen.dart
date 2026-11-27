@@ -8,6 +8,7 @@ import '../../../auth/presentation/bloc/auth_state.dart';
 import '../../../../shared/constants/uniform_colors.dart';
 import '../../../teams/data/team_repository.dart';
 import '../../../teams/presentation/screens/team_detail_screen.dart';
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../data/public_team_projection.dart';
 import '../../domain/models/tournament_models.dart';
 import '../../domain/tournament_permissions.dart';
@@ -40,6 +41,7 @@ class ApprovedTeamsScreen extends StatelessWidget {
             ),
         ],
       ),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: stream,
         builder: (context, snapshot) {

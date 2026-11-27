@@ -66,7 +66,21 @@ class _ClubsScreenState extends State<ClubsScreen> {
   }
 
   Future<void> _editClub({ClubModel? club}) async {
-    final result = await Navigator.of(context).push<({String name, String email, String coachName, String coachDocument, String coachEmail, String assistantName, String assistantDocument, String assistantEmail})>(MaterialPageRoute(builder: (_) => _ClubEditScreen(club: club)));
+    final result = await Navigator.of(context).push<
+      ({
+        String name,
+        String email,
+        String representativeName,
+        String representativeDocument,
+        String representativeEmail,
+        String coachName,
+        String coachDocument,
+        String coachEmail,
+        String assistantName,
+        String assistantDocument,
+        String assistantEmail,
+      })
+    >(MaterialPageRoute(builder: (_) => _ClubEditScreen(club: club)));
     final name = result?.name;
     if (name == null || !mounted || _savingClub) return;
     setState(() => _savingClub = true);
@@ -84,9 +98,37 @@ class _ClubsScreenState extends State<ClubsScreen> {
           _showMessage('Inicia sesión como administrador para crear un club.');
           return;
         }
-        await _repository.createClub(name: name, email: result?.email ?? '', createdBy: userId, coachName: result?.coachName ?? '', coachDocument: result?.coachDocument ?? '', coachEmail: result?.coachEmail ?? '', assistantName: result?.assistantName ?? '', assistantDocument: result?.assistantDocument ?? '', assistantEmail: result?.assistantEmail ?? '');
+        await _repository.createClub(
+          name: name,
+          email: result?.email ?? '',
+          createdBy: userId,
+          representativeName: result?.representativeName ?? '',
+          representativeDocument: result?.representativeDocument ?? '',
+          representativeEmail: result?.representativeEmail ?? '',
+          coachName: result?.coachName ?? '',
+          coachDocument: result?.coachDocument ?? '',
+          coachEmail: result?.coachEmail ?? '',
+          assistantName: result?.assistantName ?? '',
+          assistantDocument: result?.assistantDocument ?? '',
+          assistantEmail: result?.assistantEmail ?? '',
+        );
       } else {
-        await _repository.updateClub(ClubModel(id: club.id, name: name, email: result?.email ?? '', coachName: result?.coachName ?? '', coachDocument: result?.coachDocument ?? '', coachEmail: result?.coachEmail ?? '', assistantName: result?.assistantName ?? '', assistantDocument: result?.assistantDocument ?? '', assistantEmail: result?.assistantEmail ?? ''));
+        await _repository.updateClub(
+          ClubModel(
+            id: club.id,
+            name: name,
+            email: result?.email ?? '',
+            representativeName: result?.representativeName ?? '',
+            representativeDocument: result?.representativeDocument ?? '',
+            representativeEmail: result?.representativeEmail ?? '',
+            coachName: result?.coachName ?? '',
+            coachDocument: result?.coachDocument ?? '',
+            coachEmail: result?.coachEmail ?? '',
+            assistantName: result?.assistantName ?? '',
+            assistantDocument: result?.assistantDocument ?? '',
+            assistantEmail: result?.assistantEmail ?? '',
+          ),
+        );
       }
       if (mounted) _showMessage(club == null ? 'Club registrado.' : 'Club actualizado.');
     } on FirebaseException catch (error) {
@@ -137,6 +179,9 @@ class _ClubEditScreen extends StatefulWidget {
 class _ClubEditScreenState extends State<_ClubEditScreen> {
   late final TextEditingController _controller;
   late final TextEditingController _email;
+  late final TextEditingController _representativeName;
+  late final TextEditingController _representativeDocument;
+  late final TextEditingController _representativeEmail;
   late final TextEditingController _coachName;
   late final TextEditingController _coachDocument;
   late final TextEditingController _coachEmail;
@@ -153,6 +198,15 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
     super.initState();
     _controller = TextEditingController(text: widget.club?.name ?? '');
     _email = TextEditingController(text: widget.club?.email ?? '');
+    _representativeName = TextEditingController(
+      text: widget.club?.representativeName ?? '',
+    );
+    _representativeDocument = TextEditingController(
+      text: widget.club?.representativeDocument ?? '',
+    );
+    _representativeEmail = TextEditingController(
+      text: widget.club?.representativeEmail ?? '',
+    );
     _coachName = TextEditingController(text: widget.club?.coachName ?? '');
     _coachDocument = TextEditingController(text: widget.club?.coachDocument ?? '');
     _coachEmail = TextEditingController(text: widget.club?.coachEmail ?? '');
@@ -165,6 +219,9 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
   void dispose() {
     _controller.dispose();
     _email.dispose();
+    _representativeName.dispose();
+    _representativeDocument.dispose();
+    _representativeEmail.dispose();
     _coachName.dispose();
     _coachDocument.dispose();
     _coachEmail.dispose();
@@ -196,6 +253,7 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(widget.club == null ? 'Registrar club' : 'Editar club')),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: SafeArea(
         child: Form(
           key: _formKey,
@@ -228,6 +286,34 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
                             .hasMatch(value.trim())
                     ? 'Escribe un correo válido'
                     : null,
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'Representante del club',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _representativeName,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del representante',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _representativeDocument,
+                decoration: const InputDecoration(
+                  labelText: 'Documento del representante',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _representativeEmail,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Correo del representante',
+                ),
               ),
               const SizedBox(height: 24),
               Text(
@@ -326,6 +412,11 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
                           Navigator.of(context).pop((
                             name: _controller.text.trim(),
                             email: _email.text.trim(),
+                            representativeName: _representativeName.text.trim(),
+                            representativeDocument:
+                                _representativeDocument.text.trim(),
+                            representativeEmail:
+                                _representativeEmail.text.trim(),
                             coachName: _coachName.text.trim(),
                             coachDocument: _coachDocument.text.trim(),
                             coachEmail: _coachEmail.text.trim(),

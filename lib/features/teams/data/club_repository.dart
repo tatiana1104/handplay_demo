@@ -22,6 +22,17 @@ class ClubRepository {
       .snapshots()
       .map((snapshot) => snapshot.docs.map(ClubModel.fromDocument).toList());
 
+  /// ES: Escucha el registro oficial para mostrar cambios recientes de la liga.
+  /// EN: Watches the official record so league updates appear immediately.
+  Stream<ClubModel?> watchClub(String clubId) => _clubs
+      .doc(clubId)
+      .snapshots()
+      .map(
+        (snapshot) => snapshot.exists
+            ? ClubModel.fromMap(snapshot.id, snapshot.data() ?? const {})
+            : null,
+      );
+
   /// Finds one registered club by its normalized contact email.
   Future<ClubModel?> findClubByEmail(String email) async {
     final normalizedEmail = email.trim().toLowerCase();
@@ -46,6 +57,9 @@ class ClubRepository {
     required String name,
     required String email,
     required String createdBy,
+    String representativeName = '',
+    String representativeDocument = '',
+    String representativeEmail = '',
     String coachName = '',
     String coachDocument = '',
     String coachEmail = '',
@@ -61,6 +75,9 @@ class ClubRepository {
     batch.set(document, {
       'name': name.trim(),
       'email': normalizedEmail,
+      'representativeName': representativeName.trim(),
+      'representativeDocument': representativeDocument.trim(),
+      'representativeEmail': representativeEmail.trim().toLowerCase(),
       'coachName': coachName.trim(),
       'coachDocument': coachDocument.trim(),
       'coachEmail': coachEmail.trim().toLowerCase(),
@@ -105,6 +122,9 @@ class ClubRepository {
     batch.update(_clubs.doc(club.id), {
       'name': club.name.trim(),
       'email': normalizedEmail,
+      'representativeName': club.representativeName.trim(),
+      'representativeDocument': club.representativeDocument.trim(),
+      'representativeEmail': club.representativeEmail.trim().toLowerCase(),
       'coachName': club.coachName.trim(),
       'coachDocument': club.coachDocument.trim(),
       'coachEmail': club.coachEmail.trim().toLowerCase(),

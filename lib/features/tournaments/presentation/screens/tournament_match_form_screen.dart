@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../referees/domain/referee_directory.dart';
 import '../../domain/models/tournament_models.dart';
 
@@ -222,6 +223,7 @@ class _TournamentMatchFormScreenState extends State<TournamentMatchFormScreen> {
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.match == null ? 'Nuevo partido' : 'Editar partido')),
+      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: teams,
         builder: (context, teamSnapshot) {

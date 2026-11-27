@@ -10,9 +10,9 @@ class TeamRegistrationForm extends StatelessWidget {
   const TeamRegistrationForm({
     required this.tournament,
     required this.rejectionReason,
+    required this.isEditing,
     required this.formKey,
     required this.teamController,
-    required this.clubController,
     required this.coachController,
     required this.coachDocumentController,
     required this.phoneController,
@@ -25,7 +25,6 @@ class TeamRegistrationForm extends StatelessWidget {
     required this.uniformColor,
     required this.accepted,
     required this.saving,
-    required this.onAddClub,
     required this.onAddOfficialClub,
     required this.onRemoveClub,
     required this.onLoadExistingCoach,
@@ -39,9 +38,9 @@ class TeamRegistrationForm extends StatelessWidget {
 
   final Tournament tournament;
   final String? rejectionReason;
+  final bool isEditing;
   final GlobalKey<FormState> formKey;
   final TextEditingController teamController;
-  final TextEditingController clubController;
   final TextEditingController coachController;
   final TextEditingController coachDocumentController;
   final TextEditingController phoneController;
@@ -54,7 +53,6 @@ class TeamRegistrationForm extends StatelessWidget {
   final String uniformColor;
   final bool accepted;
   final bool saving;
-  final VoidCallback onAddClub;
   final ValueChanged<String> onAddOfficialClub;
   final ValueChanged<String> onRemoveClub;
   final VoidCallback onLoadExistingCoach;
@@ -167,6 +165,7 @@ class TeamRegistrationForm extends StatelessWidget {
                 'Correo del club *',
                 'club@correo.com',
                 email: true,
+                readOnly: isEditing,
               ),
             ],
           ),
@@ -371,12 +370,14 @@ class TeamRegistrationForm extends StatelessWidget {
     String hint, {
     bool required = true,
     bool email = false,
+    bool readOnly = false,
     int maxLines = 1,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: TextFormField(
       controller: controller,
       maxLines: maxLines,
+      readOnly: readOnly,
       keyboardType: email ? TextInputType.emailAddress : TextInputType.text,
       decoration: InputDecoration(labelText: label, hintText: hint),
       validator: (value) {
