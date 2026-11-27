@@ -53,7 +53,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 - El registro permite crear cuentas independientes de jugador o club. Para una cuenta de club, el primer dato solicitado es el correo oficial definido por la liga; el nombre del club y su representante se cargan del catálogo y los gestiona el administrador. El perfil recibe el rol `club`, sin permisos administrativos.
 - Si no existe un club del administrador de liga con ese correo, el registro de club no continúa. Una coincidencia única enlaza los datos existentes al perfil sin duplicar ni modificar el catálogo.
 - El perfil de club muestra en vivo los datos oficiales y un resumen de sus planillas por torneo. Desde «Ver planillas» puede consultar el detalle y editar/re-enviar las pendientes o rechazadas.
-- Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
+- Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` son visibles para la administración del torneo, el entrenador vinculado y el usuario autenticado de su club oficial. El club solo puede editar planillas pendientes o rechazadas y debe reenviarlas como pendientes.
 - `public_teams` es una proyección separada para las vistas públicas. Incluye el nombre del entrenador/director técnico, pero excluye documentos y datos de contacto personales.
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.
 - La vista de jornadas permite cambiar de fase y fecha, con estadísticas del día y tarjetas de partidos con marcador, sede y estado.

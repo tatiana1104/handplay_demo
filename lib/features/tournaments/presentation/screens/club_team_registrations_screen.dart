@@ -30,11 +30,8 @@ class _ClubTeamRegistrationsScreenState
 
   /// ES: Cachea torneos para evitar repetir lecturas al reconstruir tarjetas.
   /// EN: Caches tournaments to avoid repeated reads when cards rebuild.
-  Future<Tournament?> _tournament(String tournamentId) =>
-      _tournaments.putIfAbsent(
-        tournamentId,
-        () => _repository.getTournament(tournamentId),
-      );
+  Future<Tournament?> _tournament(String tournamentId) => _tournaments
+      .putIfAbsent(tournamentId, () => _repository.getTournament(tournamentId));
 
   /// ES: Abre la edición solo para estados que admiten corregir la planilla.
   /// EN: Opens editing only for statuses that allow registration corrections.
@@ -79,21 +76,18 @@ class _ClubTeamRegistrationsScreenState
   /// ES: Muestra errores de consulta sin ocultar fallos de permisos.
   /// EN: Reports query failures without masking permission errors.
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = context.watch<AuthBloc>().state;
     final roles = authState is AuthAuthenticated
-        ? authState.user.roles
-              .map((role) => role.trim().toLowerCase())
-              .toSet()
+        ? authState.user.roles.map((role) => role.trim().toLowerCase()).toSet()
         : const <String>{};
-    final isAdmin =
-        roles.contains('admin') || roles.contains('admin_liga');
+    final isAdmin = roles.contains('admin') || roles.contains('admin_liga');
     return Scaffold(
       appBar: AppBar(title: const Text('Mis equipos inscritos')),
       bottomNavigationBar: AppBottomNavigationBar(
@@ -104,8 +98,17 @@ class _ClubTeamRegistrationsScreenState
         stream: _repository.watchByClubEmail(widget.clubEmail),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return const Center(
-              child: Text('No se pudieron cargar las planillas del club.'),
+            final error = snapshot.error;
+            final detail = error is FirebaseException ? ' (${error.code})' : '';
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No se pudieron cargar las planillas del club$detail. '
+                  'Verifica que las reglas de Firestore estén publicadas.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
             );
           }
           final documents = snapshot.data?.docs;
@@ -199,9 +202,10 @@ class _ClubTeamRegistrationsScreenState
                           if (data['category']?.toString().isNotEmpty == true)
                             Chip(
                               label: Text(
-                                data['category']
-                                    .toString()
-                                    .replaceAll('|', ' · '),
+                                data['category'].toString().replaceAll(
+                                  '|',
+                                  ' · ',
+                                ),
                               ),
                             ),
                           if (data['uniformColor']?.toString().isNotEmpty ==

@@ -22,6 +22,19 @@ service cloud.firestore {
       return signedIn() && request.auth.uid == userId;
     }
 
+    // ES: Vincula las planillas con el club oficial asociado al usuario autenticado.
+    // EN: Links registrations to the official club associated with the signed-in user.
+    function isClubRegistrationOwner(clubEmail) {
+      let userPath = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn()
+        && exists(userPath)
+        && get(userPath).data.get('roles', []).hasAny(['club'])
+        && get(userPath).data.get('clubId', '') is string
+        && get(userPath).data.get('clubId', '') != ''
+        && exists(/databases/$(database)/documents/clubs/$(get(userPath).data.get('clubId', '')))
+        && get(/databases/$(database)/documents/clubs/$(get(userPath).data.get('clubId', ''))).data.get('email', '') == clubEmail;
+    }
+
     function clubProfileMatchesOfficialRecord(profile) {
       return profile.get('clubId', '') is string
         && profile.get('clubId', '') != ''
@@ -191,8 +204,7 @@ service cloud.firestore {
             && resource.data.get('coachUid', '') == request.auth.uid)
           || (signedIn()
             && resource.data.get('coachEmail', '') == request.auth.token.email)
-          || (signedIn()
-            && resource.data.get('clubEmail', '') == request.auth.token.email);
+          || isClubRegistrationOwner(resource.data.get('clubEmail', ''));
         allow update: if canManageTournament(tournamentId)
           || (signedIn()
             && resource.data.get('status', '') in ['pending', 'rejected']
@@ -210,7 +222,7 @@ service cloud.firestore {
             && request.resource.data.players.size() <= get(/databases/$(database)/documents/tournaments/$(tournamentId)).data.get('maxPlayersPerTeam', 99))
           || (signedIn()
             && resource.data.get('status', '') in ['pending', 'rejected']
-            && resource.data.get('clubEmail', '') == request.auth.token.email
+            && isClubRegistrationOwner(resource.data.get('clubEmail', ''))
             && request.resource.data.get('clubEmail', '') == resource.data.get('clubEmail', '')
             && request.resource.data.status == 'pending'
             && request.resource.data.termsAccepted == true
@@ -319,11 +331,10 @@ service cloud.firestore {
       allow read: if true;
     }
 
-    // ES: Autoriza consultas globales de inscripciones solo al correo del club propietario.
-    // EN: Allows collection-group registration queries only for the owning club email.
+    // ES: Limita las consultas globales de planillas al club oficial asociado.
+    // EN: Restricts collection-group registration queries to the linked official club.
     match /{path=**}/registrations/{registrationId} {
-      allow read: if signedIn()
-        && resource.data.get('clubEmail', '') == request.auth.token.email;
+      allow read: if isClubRegistrationOwner(resource.data.get('clubEmail', ''));
     }
 
     // Mantiene compatibilidad con la colección raíz creada en Firebase Console.
