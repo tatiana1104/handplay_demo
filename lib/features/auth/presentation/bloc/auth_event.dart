@@ -30,6 +30,7 @@ class AuthUserChanged extends AuthEvent {
 class AuthLoginRequested extends AuthEvent {
   final String email;
   final String password;
+
   /// ES: Crea la solicitud de acceso con las credenciales indicadas.
   /// EN: Creates a login request containing the submitted credentials.
   const AuthLoginRequested({required this.email, required this.password});
@@ -47,6 +48,9 @@ class AuthRegisterRequested extends AuthEvent {
   final String documentNumber;
   final String email;
   final String password;
+  final String accountType;
+  final String clubName;
+
   /// ES: Crea la solicitud de cuenta con los datos del perfil.
   /// EN: Creates an account request with the submitted profile details.
   const AuthRegisterRequested({
@@ -54,12 +58,21 @@ class AuthRegisterRequested extends AuthEvent {
     required this.documentNumber,
     required this.email,
     required this.password,
+    this.accountType = 'jugador',
+    this.clubName = '',
   });
 
   /// ES: Usa los campos de registro para comparar eventos por valor.
   /// EN: Uses the registration fields as the event's equality data.
   @override
-  List<Object?> get props => [name, documentNumber, email, password];
+  List<Object?> get props => [
+    name,
+    documentNumber,
+    email,
+    password,
+    accountType,
+    clubName,
+  ];
 }
 
 /// ES: Solicita autenticación mediante Google Sign-In.
@@ -74,6 +87,7 @@ class AuthGoogleSignInRequested extends AuthEvent {
 /// EN: Requests a password-recovery email.
 class AuthPasswordResetRequested extends AuthEvent {
   final String email;
+
   /// ES: Crea la solicitud de recuperación para el correo indicado.
   /// EN: Creates a recovery request for the supplied email.
   const AuthPasswordResetRequested(this.email);

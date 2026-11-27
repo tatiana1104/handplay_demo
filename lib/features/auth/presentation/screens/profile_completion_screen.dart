@@ -16,15 +16,23 @@ class ProfileCompletionScreen extends StatefulWidget {
   /// ES: Crea el estado que administra los datos y su guardado.
   /// EN: Creates the state that owns profile inputs and save status.
   @override
-  State<ProfileCompletionScreen> createState() => _ProfileCompletionScreenState();
+  State<ProfileCompletionScreen> createState() =>
+      _ProfileCompletionScreenState();
 }
 
 class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   final _formKey = GlobalKey<FormState>();
   final _documentController = TextEditingController();
+  final _clubNameController = TextEditingController();
   final _shirtController = TextEditingController();
   final _positionController = TextEditingController();
-  static const _playerPositions = ['Portero', 'Extremo', 'Lateral', 'Central', 'Pivote'];
+  static const _playerPositions = [
+    'Portero',
+    'Extremo',
+    'Lateral',
+    'Central',
+    'Pivote',
+  ];
   static const int _minShirtNumber = 1;
   static const int _maxShirtNumber = 99;
   bool _saving = false;
@@ -34,6 +42,7 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
   @override
   void dispose() {
     _documentController.dispose();
+    _clubNameController.dispose();
     _shirtController.dispose();
     _positionController.dispose();
     super.dispose();
@@ -51,74 +60,116 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
       'player' || 'jugador' => 'jugador',
       'coach' || 'entrenador' => 'entrenador',
       'referee' || 'arbitro' || 'árbitro' => 'arbitro',
+      'club' => 'club',
       'public' || 'publico' || 'público' => 'publico',
       'admin' => 'admin',
       'admin_liga' || 'admin liga' => 'admin_liga',
       _ => 'jugador',
     };
     try {
-      final profileRef = FirebaseFirestore.instance.collection('users').doc(uid);
+      final profileRef = FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid);
       final existingSnapshot = await profileRef.get();
       final existingData = existingSnapshot.data() ?? const <String, dynamic>{};
-      final existingRoles = (existingData['roles'] as List?)
+      final existingRoles =
+          (existingData['roles'] as List?)
               ?.whereType<String>()
-              .map((role) => switch (role.trim().toLowerCase()) {
-                    'player' || 'jugador' => 'jugador',
-                    'coach' || 'entrenador' => 'entrenador',
-                    'referee' || 'arbitro' || 'árbitro' => 'arbitro',
-                    'public' || 'publico' || 'público' => 'publico',
-                    'admin' => 'admin',
-                    'admin_liga' || 'admin liga' => 'admin_liga',
-                    _ => role.trim().toLowerCase(),
-                  })
-              .where((role) => ['jugador', 'entrenador', 'arbitro', 'publico', 'admin', 'admin_liga'].contains(role))
-              .toSet() ?? <String>{};
+              .map(
+                (role) => switch (role.trim().toLowerCase()) {
+                  'player' || 'jugador' => 'jugador',
+                  'coach' || 'entrenador' => 'entrenador',
+                  'referee' || 'arbitro' || 'árbitro' => 'arbitro',
+                  'club' => 'club',
+                  'public' || 'publico' || 'público' => 'publico',
+                  'admin' => 'admin',
+                  'admin_liga' || 'admin liga' => 'admin_liga',
+                  _ => role.trim().toLowerCase(),
+                },
+              )
+              .where(
+                (role) => [
+                  'jugador',
+                  'entrenador',
+                  'arbitro',
+                  'club',
+                  'publico',
+                  'admin',
+                  'admin_liga',
+                ].contains(role),
+              )
+              .toSet() ??
+          <String>{};
       existingRoles.add(normalizedRole);
       await profileRef.set({
-      'uid': uid,
-      'roles': {...existingRoles, normalizedRole}.toList()..sort(),
-      'rol': FieldValue.delete(),
-      'profileCompletedByRole': {
-        ...((existingData['profileCompletedByRole'] as Map?)?.map((key, value) => MapEntry(key.toString(), value)) ?? const <String, dynamic>{}),
-        normalizedRole: true,
-      },
-      'email': currentUser.email,
-      'nombre': existingData['nombre'] ?? currentUser.displayName ?? '',
-      'documentNumber': _documentController.text.trim(),
-      if (normalizedRole == 'jugador') ...{
-        'shirtNumber': int.parse(_shirtController.text.trim()),
-        'position': _positionController.text.trim(),
-      },
-      'profileCompleted': true,
-      'profileComplete': true,
-      'profileCompletedAt': FieldValue.serverTimestamp(),
+        'uid': uid,
+        'roles': {...existingRoles, normalizedRole}.toList()..sort(),
+        'rol': FieldValue.delete(),
+        'profileCompletedByRole': {
+          ...((existingData['profileCompletedByRole'] as Map?)?.map(
+                (key, value) => MapEntry(key.toString(), value),
+              ) ??
+              const <String, dynamic>{}),
+          normalizedRole: true,
+        },
+        'email': currentUser.email,
+        'nombre': existingData['nombre'] ?? currentUser.displayName ?? '',
+        'documentNumber': _documentController.text.trim(),
+        if (normalizedRole == 'club')
+          'clubName': _clubNameController.text.trim(),
+        if (normalizedRole == 'jugador') ...{
+          'shirtNumber': int.parse(_shirtController.text.trim()),
+          'position': _positionController.text.trim(),
+        },
+        'profileCompleted': true,
+        'profileComplete': true,
+        'profileCompletedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
-      final savedSnapshot = await profileRef.get(const GetOptions(source: Source.server));
+      final savedSnapshot = await profileRef.get(
+        const GetOptions(source: Source.server),
+      );
       final savedData = savedSnapshot.data();
-      final savedCompleted = savedData?['profileCompleted'] == true ||
+      final savedCompleted =
+          savedData?['profileCompleted'] == true ||
           savedData?['profileComplete'] == true ||
           savedData?['profileCompleted']?.toString().toLowerCase() == 'true' ||
           savedData?['profileComplete']?.toString().toLowerCase() == 'true';
-      final savedRoleCompleted = (savedData?['profileCompletedByRole'] as Map?)?[normalizedRole] == true;
+      final savedRoleCompleted =
+          (savedData?['profileCompletedByRole'] as Map?)?[normalizedRole] ==
+          true;
       if (!savedSnapshot.exists || (!savedCompleted && !savedRoleCompleted)) {
-        throw StateError('Firestore no confirmó el perfil guardado para el rol $normalizedRole');
+        throw StateError(
+          'Firestore no confirmó el perfil guardado para el rol $normalizedRole',
+        );
       }
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Perfil guardado correctamente')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Perfil guardado correctamente')),
+      );
       context.go(RouteNames.profile);
     } on FirebaseException catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo guardar el perfil (${error.code}): ${error.message ?? 'verifica las reglas de Firestore'}')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'No se pudo guardar el perfil (${error.code}): ${error.message ?? 'verifica las reglas de Firestore'}',
+          ),
+        ),
+      );
     } on FormatException {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('El número de camiseta no es válido')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('El número de camiseta no es válido')),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No se pudo guardar el perfil: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo guardar el perfil: $error')),
+      );
     }
   }
 
@@ -130,6 +181,7 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
       'player' || 'jugador' => true,
       _ => false,
     };
+    final isClub = widget.role.trim().toLowerCase() == 'club';
     return Scaffold(
       appBar: AppBar(title: const Text('Completa tu perfil')),
       body: Form(
@@ -139,33 +191,90 @@ class _ProfileCompletionScreenState extends State<ProfileCompletionScreen> {
           children: [
             const Text('Necesitamos algunos datos para completar tu registro.'),
             const SizedBox(height: 20),
-            TextFormField(controller: _documentController, decoration: const InputDecoration(labelText: 'Número de documento', border: OutlineInputBorder()), validator: (value) => value == null || value.trim().isEmpty ? 'Ingresa tu documento' : null),
+            TextFormField(
+              controller: _documentController,
+              decoration: const InputDecoration(
+                labelText: 'Número de documento',
+                border: OutlineInputBorder(),
+              ),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Ingresa tu documento'
+                  : null,
+            ),
+            if (isClub) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _clubNameController,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del club',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Ingresa el nombre del club'
+                    : null,
+              ),
+            ],
             if (isPlayer) ...[
               const SizedBox(height: 14),
               TextFormField(
                 controller: _shirtController,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Número de camiseta', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  labelText: 'Número de camiseta',
+                  border: OutlineInputBorder(),
+                ),
                 validator: (value) {
                   final number = int.tryParse(value ?? '');
-                  return number == null || number < _minShirtNumber || number > _maxShirtNumber
+                  return number == null ||
+                          number < _minShirtNumber ||
+                          number > _maxShirtNumber
                       ? 'Ingresa un número entre $_minShirtNumber y $_maxShirtNumber'
                       : null;
                 },
               ),
               const SizedBox(height: 14),
               DropdownButtonFormField<String>(
-                value: _playerPositions.contains(_positionController.text) ? _positionController.text : null,
-                decoration: const InputDecoration(labelText: 'Posición', border: OutlineInputBorder(), prefixIcon: Icon(Icons.sports_handball_outlined)),
-                items: _playerPositions.map((position) => DropdownMenuItem(value: position, child: Text(position))).toList(),
-                onChanged: _saving ? null : (value) => setState(() => _positionController.text = value ?? ''),
-                validator: (value) => value == null || value.isEmpty ? 'Selecciona una posición' : null,
+                value: _playerPositions.contains(_positionController.text)
+                    ? _positionController.text
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Posición',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.sports_handball_outlined),
+                ),
+                items: _playerPositions
+                    .map(
+                      (position) => DropdownMenuItem(
+                        value: position,
+                        child: Text(position),
+                      ),
+                    )
+                    .toList(),
+                onChanged: _saving
+                    ? null
+                    : (value) => setState(
+                        () => _positionController.text = value ?? '',
+                      ),
+                validator: (value) => value == null || value.isEmpty
+                    ? 'Selecciona una posición'
+                    : null,
               ),
             ],
             const SizedBox(height: 14),
-            TextFormField(initialValue: FirebaseAuth.instance.currentUser?.email ?? '', readOnly: true, decoration: const InputDecoration(labelText: 'Correo electrónico', border: OutlineInputBorder())),
+            TextFormField(
+              initialValue: FirebaseAuth.instance.currentUser?.email ?? '',
+              readOnly: true,
+              decoration: const InputDecoration(
+                labelText: 'Correo electrónico',
+                border: OutlineInputBorder(),
+              ),
+            ),
             const SizedBox(height: 24),
-            FilledButton(onPressed: _saving ? null : _save, child: Text(_saving ? 'Guardando...' : 'Guardar perfil')),
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(_saving ? 'Guardando...' : 'Guardar perfil'),
+            ),
           ],
         ),
       ),

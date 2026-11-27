@@ -8,6 +8,7 @@ import '../repositories/auth_repository.dart';
 /// EN: Coordinates email/password account creation through the repository.
 class RegisterWithEmailPassword {
   final AuthRepository repository;
+
   /// ES: Crea el caso de uso con el repositorio de autenticación.
   /// EN: Creates this use case with its authentication repository.
   const RegisterWithEmailPassword(this.repository);
@@ -19,12 +20,16 @@ class RegisterWithEmailPassword {
     required String documentNumber,
     required String email,
     required String password,
+    required String accountType,
+    required String clubName,
   }) {
     return repository.registerWithEmailPassword(
       name: name,
       documentNumber: documentNumber,
       email: email,
       password: password,
+      accountType: accountType,
+      clubName: clubName,
     );
   }
 }

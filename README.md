@@ -50,6 +50,7 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 ### Datos y permisos de Firestore
 
 - `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
+- Account signup supports player and club identities; club accounts store the club name, representative, and login email with the `club` role and no administrator permissions.
 - Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
 - `public_teams` es una proyección separada para las vistas públicas. Contiene datos deportivos permitidos, no documentos ni datos de contacto de jugadores.
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.

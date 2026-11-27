@@ -23,8 +23,8 @@ class AuthRemoteDataSource {
   AuthRemoteDataSource({
     fb.FirebaseAuth? firebaseAuth,
     GoogleSignIn? googleSignIn,
-  })  : _firebaseAuth = firebaseAuth ?? fb.FirebaseAuth.instance,
-        _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
+  }) : _firebaseAuth = firebaseAuth ?? fb.FirebaseAuth.instance,
+       _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
 
   /// ES: Expone al repositorio los cambios de sesión de Firebase.
   /// EN: Exposes Firebase session changes to the repository.
@@ -33,8 +33,11 @@ class AuthRemoteDataSource {
   /// ES: Lee los roles del usuario guardados en Firestore.
   /// EN: Reads the user's stored Firestore roles.
   Future<List<String>> rolesForUser(String uid) async {
-    final data = (await FirebaseFirestore.instance.collection('users').doc(uid).get()).data();
-    final roles = (data?['roles'] as List?)
+    final data =
+        (await FirebaseFirestore.instance.collection('users').doc(uid).get())
+            .data();
+    final roles =
+        (data?['roles'] as List?)
             ?.map((value) => value.toString().trim().toLowerCase())
             .where((value) => value.isNotEmpty)
             .toSet() ??
@@ -70,7 +73,22 @@ class AuthRemoteDataSource {
     required String documentNumber,
     required String email,
     required String password,
+    required String accountType,
+    required String clubName,
   }) async {
+    final normalizedAccountType = accountType == 'club' ? 'club' : 'jugador';
+    final normalizedClubName = clubName.trim();
+    if (normalizedAccountType == 'club' && normalizedClubName.isEmpty) {
+      throw const ServerException('Ingresa el nombre del club.');
+    }
+    if (name.trim().isEmpty ||
+        documentNumber.trim().isEmpty ||
+        email.trim().isEmpty) {
+      throw const ServerException(
+        'Completa el nombre, documento y correo electrónico.',
+      );
+    }
+
     try {
       final credential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email.trim(),
@@ -80,20 +98,27 @@ class AuthRemoteDataSource {
       if (user == null) {
         throw const ServerException('No se pudo crear la cuenta.');
       }
-      // El nombre no se puede fijar en `createUserWithEmailAndPassword`,
-      // así que se actualiza aparte y se recarga el usuario para que el
-      // `displayName` quede disponible de inmediato en el resto de la app.
-      await user.updateDisplayName(name.trim());
+      final displayName = normalizedAccountType == 'club'
+          ? normalizedClubName
+          : name.trim();
+      await user.updateDisplayName(displayName);
       await user.reload();
       user = _firebaseAuth.currentUser ?? user;
-      unawaited(_ensureUserProfile(
+      await _ensureUserProfile(
         user,
-        name: name.trim(),
+        name: displayName,
         documentNumber: documentNumber.trim(),
-      ));
+        accountType: normalizedAccountType,
+        clubName: normalizedClubName,
+        representativeName: name.trim(),
+      );
       return user;
     } on fb.FirebaseAuthException catch (e) {
       throw ServerException(mapFirebaseAuthError(e.code));
+    } on FirebaseException catch (e) {
+      throw ServerException(
+        'No se pudo guardar el perfil de la cuenta (${e.code}).',
+      );
     }
   }
 
@@ -133,8 +158,8 @@ class AuthRemoteDataSource {
     // usuario. Si falla, seguimos solo con el idToken.
     String? accessToken;
     try {
-      final authorization =
-          await googleUser.authorizationClient.authorizationForScopes(const ['email']);
+      final authorization = await googleUser.authorizationClient
+          .authorizationForScopes(const ['email']);
       accessToken = authorization?.accessToken;
     } catch (_) {
       accessToken = null;
@@ -145,7 +170,9 @@ class AuthRemoteDataSource {
         idToken: idToken,
         accessToken: accessToken,
       );
-      final userCredential = await _firebaseAuth.signInWithCredential(credential);
+      final userCredential = await _firebaseAuth.signInWithCredential(
+        credential,
+      );
       final user = userCredential.user;
       if (user == null) {
         throw const ServerException('No se pudo iniciar sesión con Google.');
@@ -163,6 +190,9 @@ class AuthRemoteDataSource {
     fb.User user, {
     String? name,
     String? documentNumber,
+    String accountType = 'jugador',
+    String? clubName,
+    String? representativeName,
   }) async {
     final users = FirebaseFirestore.instance.collection('users');
     final ref = users.doc(user.uid);
@@ -171,18 +201,29 @@ class AuthRemoteDataSource {
     final document = documentNumber?.trim().isNotEmpty == true
         ? documentNumber!.trim()
         : (data?['document']?.toString().trim().isNotEmpty == true
-            ? data!['document'].toString().trim()
-            : data?['documentNumber']?.toString().trim());
+              ? data!['document'].toString().trim()
+              : data?['documentNumber']?.toString().trim());
     final existingRoles = _rolesFromProfile(data);
-    final roles = {
-      ...existingRoles,
-      if (existingRoles.isEmpty) 'jugador',
-    };
+    final roles = {...existingRoles, if (existingRoles.isEmpty) accountType};
+    final existingCompletion =
+        (data?['profileCompletedByRole'] as Map?)?.map(
+          (key, value) => MapEntry(key.toString(), value),
+        ) ??
+        const <String, dynamic>{};
+    final clubAccount = accountType == 'club';
     await ref.set({
       'uid': user.uid,
       'email': user.email?.trim().toLowerCase(),
-      'displayName': name?.isNotEmpty == true ? name : (data?['displayName'] ?? data?['nombre'] ?? user.displayName ?? ''),
+      'displayName': name?.isNotEmpty == true
+          ? name
+          : (data?['displayName'] ?? data?['nombre'] ?? user.displayName ?? ''),
       'roles': roles.toList(),
+      if (document != null && document.isNotEmpty) 'document': document,
+      if (document != null && document.isNotEmpty) 'documentNumber': document,
+      if (clubAccount) 'clubName': clubName?.trim() ?? '',
+      if (clubAccount) 'representativeName': representativeName?.trim() ?? '',
+      if (clubAccount)
+        'profileCompletedByRole': {...existingCompletion, 'club': true},
       'correo': FieldValue.delete(),
       'nombre': FieldValue.delete(),
       'telefono': FieldValue.delete(),
@@ -192,10 +233,12 @@ class AuthRemoteDataSource {
       if (document != null && document.isNotEmpty) 'document': document,
       if (document != null && document.isNotEmpty) 'documentNumber': document,
       if (data?['document'] != null) 'document': data!['document'],
-      if (data?['accreditation'] != null) 'accreditation': data!['accreditation'],
+      if (data?['accreditation'] != null)
+        'accreditation': data!['accreditation'],
       if (data?['category'] != null) 'category': data!['category'],
       if (data?['phone'] != null) 'phone': data!['phone'],
-      if (data?['documentNumber'] != null) 'documentNumber': data!['documentNumber'],
+      if (data?['documentNumber'] != null)
+        'documentNumber': data!['documentNumber'],
       if (data?['shirtNumber'] != null) 'shirtNumber': data!['shirtNumber'],
       if (data?['position'] != null) 'position': data!['position'],
       if (data?['teamName'] != null) 'teamName': data!['teamName'],
@@ -203,25 +246,38 @@ class AuthRemoteDataSource {
       'updatedAt': FieldValue.serverTimestamp(),
       if (!existing.exists) 'createdAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-    await FirebaseFirestore.instance.collection('profile_directory').doc(user.uid).set({
-      'uid': user.uid,
-      'name': name?.isNotEmpty == true ? name : (data?['displayName'] ?? data?['nombre'] ?? user.displayName ?? ''),
-      'document': data?['document'] ?? data?['documentNumber'] ?? '',
-      'email': user.email?.trim().toLowerCase() ?? '',
-      'phone': data?['phone'] ?? '',
-      'roles': roles.toList(),
-      'shirtNumber': data?['shirtNumber'] ?? '',
-      'position': data?['position'] ?? '',
-      'teamName': data?['teamName'] ?? '',
-      'updatedAt': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
+    await FirebaseFirestore.instance
+        .collection('profile_directory')
+        .doc(user.uid)
+        .set({
+          'uid': user.uid,
+          'name': name?.isNotEmpty == true
+              ? name
+              : (data?['displayName'] ??
+                    data?['nombre'] ??
+                    user.displayName ??
+                    ''),
+          'document':
+              document ?? data?['document'] ?? data?['documentNumber'] ?? '',
+          'email': user.email?.trim().toLowerCase() ?? '',
+          if (clubAccount) 'clubName': clubName?.trim() ?? '',
+          if (clubAccount)
+            'representativeName': representativeName?.trim() ?? '',
+          'phone': data?['phone'] ?? '',
+          'roles': roles.toList(),
+          'shirtNumber': data?['shirtNumber'] ?? '',
+          'position': data?['position'] ?? '',
+          'teamName': data?['teamName'] ?? '',
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
   }
 
   /// ES: Combina la lista de roles actual con el campo de rol heredado.
   /// EN: Collects modern role arrays and legacy single-role profile fields.
   Set<String> _rolesFromProfile(Map<String, dynamic>? profile) {
     if (profile == null) return <String>{};
-    final roles = (profile['roles'] as List?)
+    final roles =
+        (profile['roles'] as List?)
             ?.map((value) => value.toString().trim().toLowerCase())
             .where((value) => value.isNotEmpty)
             .toSet() ??

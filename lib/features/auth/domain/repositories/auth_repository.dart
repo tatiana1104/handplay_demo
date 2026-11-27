@@ -27,6 +27,8 @@ abstract class AuthRepository {
     required String documentNumber,
     required String email,
     required String password,
+    required String accountType,
+    required String clubName,
   });
 
   /// ES: Autentica mediante la cuenta de Google.

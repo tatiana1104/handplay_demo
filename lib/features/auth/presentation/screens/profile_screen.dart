@@ -29,6 +29,8 @@ class ProfileScreen extends StatelessWidget {
         return 'Árbitro';
       case 'entrenador':
         return 'Entrenador';
+      case 'club':
+        return 'Club';
       case 'jugador':
         return 'Jugador';
       default:
@@ -271,6 +273,17 @@ class ProfileScreen extends StatelessWidget {
                     'teamName',
                   ]),
                 ),
+              if (hasRole('club'))
+                _roleButton(
+                  context,
+                  'Club',
+                  Icons.shield_outlined,
+                  () => _showRoleSheet(context, 'Ficha del club', profile, [
+                    'clubName',
+                    'representativeName',
+                    'email',
+                  ]),
+                ),
               const SizedBox(height: 24),
               OutlinedButton.icon(
                 onPressed: () =>
@@ -341,7 +354,8 @@ class ProfileScreen extends StatelessWidget {
   /// EN: Maps Firestore field names to readable profile labels.
   String _fieldLabel(String field) {
     const labels = {
-      'clubName': 'Club asociado',
+      'clubName': 'Nombre del club',
+      'representativeName': 'Representante',
       'clubEmail': 'Correo del club',
       'teamName': 'Equipo',
       'category': 'Categoría',

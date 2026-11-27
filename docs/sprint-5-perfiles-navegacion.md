@@ -46,6 +46,7 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 
 - `roles` se actualiza mediante unión para conservar permisos existentes.
 - Una cuenta puede combinar roles deportivos y administrativos sin perder las capacidades de administración.
+- Los roles base de Firestore no se añaden como roles del usuario cuando existen roles guardados en el perfil; así una cuenta de club no recibe accidentalmente el rol de jugador.
 - `users` y `profile_directory` son privados; no se deben habilitar lecturas globales para resolver búsquedas por documento.
 - Los datos deportivos públicos se leen desde `public_teams`, una proyección separada de las inscripciones privadas.
 - El detalle de clubes obtiene la lista pública de torneos y consulta la subcolección `public_teams` de cada torneo; no depende de la regla recursiva para consultas `collectionGroup`.
@@ -79,6 +80,7 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - El formulario de perfil persiste correo, documento y datos específicos de cada rol.
 - Se detectan perfiles ya completos mediante banderas de completitud o datos obligatorios guardados.
 - Se conserva el array de roles existente durante la actualización de perfil.
+- El registro permite crear una cuenta independiente de club con correo/contraseña, nombre del club y datos del representante; queda bajo el rol `club`, separado de jugador y sin permisos de administración.
 - El banner se incorporó a listado, detalle y alta de árbitros, calendario, equipos y perfil.
 - Visitantes ven Home, Calendario e Iniciar sesión; usuarios autenticados ven Perfil según permisos.
 - Se resolvieron problemas de navegación con `go_router`, `Navigator.push` y limpieza de pila al volver a Home.

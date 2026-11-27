@@ -37,7 +37,10 @@ class AuthRepositoryImpl implements AuthRepository {
     final claimRoles = _rolesFromClaims(token.claims);
     final storedRoles = await remoteDataSource.rolesForUser(firebaseUser.uid);
     final roles = {...claimRoles, ...storedRoles};
-    return AppUserModel.fromFirebaseUser(firebaseUser, roles: roles.isEmpty ? const ['jugador'] : roles.toList());
+    return AppUserModel.fromFirebaseUser(
+      firebaseUser,
+      roles: roles.isEmpty ? const ['jugador'] : roles.toList(),
+    );
   }
 
   /// ES: Lee roles actuales y heredados y los normaliza en una lista.
@@ -49,7 +52,7 @@ class AuthRepositoryImpl implements AuthRepository {
       if (roles.isNotEmpty) return roles;
     }
     final legacyRole = claims?['rol'];
-    return legacyRole is String ? [legacyRole] : const ['jugador'];
+    return legacyRole is String ? [legacyRole] : const [];
   }
 
   /// ES: Inicia sesión y convierte errores técnicos en fallos de autenticación.
@@ -80,6 +83,8 @@ class AuthRepositoryImpl implements AuthRepository {
     required String documentNumber,
     required String email,
     required String password,
+    required String accountType,
+    required String clubName,
   }) async {
     try {
       final user = await remoteDataSource.registerWithEmailPassword(
@@ -87,6 +92,8 @@ class AuthRepositoryImpl implements AuthRepository {
         documentNumber: documentNumber,
         email: email,
         password: password,
+        accountType: accountType,
+        clubName: clubName,
       );
       return Right(await _appUserFromFirebaseUser(user));
     } on ServerException catch (e) {
@@ -132,7 +139,9 @@ class AuthRepositoryImpl implements AuthRepository {
       await remoteDataSource.signOut();
       return const Right(unit);
     } catch (_) {
-      return const Left(AuthFailure('No se pudo cerrar sesión. Intenta de nuevo.'));
+      return const Left(
+        AuthFailure('No se pudo cerrar sesión. Intenta de nuevo.'),
+      );
     }
   }
 }

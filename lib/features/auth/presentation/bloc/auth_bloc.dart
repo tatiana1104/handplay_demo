@@ -39,13 +39,13 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required SendPasswordResetEmail sendPasswordResetEmail,
     required SignOut signOut,
     required AuthRepository authRepository,
-  })  : _signIn = signIn,
-        _register = register,
-        _signInWithGoogle = signInWithGoogle,
-        _sendPasswordResetEmail = sendPasswordResetEmail,
-        _signOut = signOut,
-        _authRepository = authRepository,
-        super(const AuthInitial()) {
+  }) : _signIn = signIn,
+       _register = register,
+       _signInWithGoogle = signInWithGoogle,
+       _sendPasswordResetEmail = sendPasswordResetEmail,
+       _signOut = signOut,
+       _authRepository = authRepository,
+       super(const AuthInitial()) {
     on<AuthUserChanged>(_onUserChanged);
     on<AuthLoginRequested>(_onLoginRequested);
     on<AuthRegisterRequested>(_onRegisterRequested);
@@ -54,8 +54,8 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     on<AuthLogoutRequested>(_onLogoutRequested);
 
     _authStateSubscription = _authRepository.watchAuthState().listen(
-          (user) => add(AuthUserChanged(user)),
-        );
+      (user) => add(AuthUserChanged(user)),
+    );
   }
 
   /// ES: Convierte cambios de sesión en estados autenticados o desconectados.
@@ -90,10 +90,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   ) async {
     emit(const AuthLoading());
     final result = await _register(
-    name: event.name,
-    documentNumber: event.documentNumber,
-    email: event.email,
+      name: event.name,
+      documentNumber: event.documentNumber,
+      email: event.email,
       password: event.password,
+      accountType: event.accountType,
+      clubName: event.clubName,
     );
     result.fold(
       (failure) => emit(AuthFailure(failure.message)),
