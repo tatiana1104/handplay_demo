@@ -4,19 +4,15 @@ import '../../../teams/domain/models/club_model.dart';
 
 class ClubAccountRegistrationFields extends StatelessWidget {
   const ClubAccountRegistrationFields({
-    required this.clubNameController,
     required this.lookupInProgress,
     required this.onSearch,
-    required this.onClubNameChanged,
     this.existingClub,
     this.lookupError,
     super.key,
   });
 
-  final TextEditingController clubNameController;
   final bool lookupInProgress;
   final VoidCallback onSearch;
-  final ValueChanged<String> onClubNameChanged;
   final ClubModel? existingClub;
   final String? lookupError;
 
@@ -26,15 +22,10 @@ class ClubAccountRegistrationFields extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
-          controller: clubNameController,
-          enabled: !lookupInProgress,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Nombre del club',
-            prefixIcon: Icon(Icons.shield_outlined),
-          ),
-          onChanged: onClubNameChanged,
+        const Text(
+          'Usa el correo oficial registrado por el administrador de liga. '
+          'El nombre del club y los datos del representante los gestiona la liga. '
+          'Solo se pueden crear cuentas para clubes que ya estén en el catálogo.',
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(

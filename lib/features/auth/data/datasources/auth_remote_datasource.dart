@@ -78,21 +78,28 @@ class AuthRemoteDataSource {
   }) async {
     final normalizedAccountType = accountType == 'club' ? 'club' : 'jugador';
     final normalizedClubName = clubName.trim();
-    if (normalizedAccountType == 'club' && normalizedClubName.isEmpty) {
-      throw const ServerException('Ingresa el nombre del club.');
+    if (email.trim().isEmpty) {
+      throw const ServerException('Ingresa el correo electrónico.');
     }
-    if (name.trim().isEmpty ||
-        documentNumber.trim().isEmpty ||
-        email.trim().isEmpty) {
-      throw const ServerException(
-        'Completa el nombre, documento y correo electrónico.',
-      );
+    if (normalizedAccountType == 'jugador' &&
+        (name.trim().isEmpty || documentNumber.trim().isEmpty)) {
+      throw const ServerException('Completa tu nombre y número de documento.');
     }
 
     try {
       final registeredClub = normalizedAccountType == 'club'
           ? await _findRegisteredClubByEmail(email)
           : null;
+      final registeredClubData = registeredClub?.data();
+      final officialClubName = registeredClubData?['name']
+          ?.toString()
+          .trim();
+      if (normalizedAccountType == 'club' &&
+          (registeredClub == null || officialClubName?.isNotEmpty != true)) {
+        throw const ServerException(
+          'El correo debe coincidir con un club creado por la liga. Contacta al administrador si aún no aparece en el catálogo.',
+        );
+      }
       final credential = await _firebaseAuth.createUserWithEmailAndPassword(
         email: email.trim(),
         password: password,
@@ -102,7 +109,7 @@ class AuthRemoteDataSource {
         throw const ServerException('No se pudo crear la cuenta.');
       }
       final displayName = normalizedAccountType == 'club'
-          ? normalizedClubName
+          ? officialClubName!
           : name.trim();
       await user.updateDisplayName(displayName);
       await user.reload();
@@ -324,7 +331,12 @@ class AuthRemoteDataSource {
         'Hay varios clubes registrados con ese correo. Contacta a la liga.',
       );
     }
-    return clubs.docs.isEmpty ? null : clubs.docs.single;
+    if (clubs.docs.isEmpty) {
+      throw const ServerException(
+        'No encontramos un club creado por la liga con ese correo. Verifica el correo oficial o contacta al administrador de liga.',
+      );
+    }
+    return clubs.docs.single;
   }
 
   /// ES: Combina la lista de roles actual con el campo de rol heredado.

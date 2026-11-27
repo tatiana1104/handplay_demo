@@ -23,7 +23,6 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _name = TextEditingController();
   final _document = TextEditingController();
-  final _clubName = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _confirmation = TextEditingController();
@@ -38,7 +37,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   void dispose() {
     _name.dispose();
     _document.dispose();
-    _clubName.dispose();
     _email.dispose();
     _password.dispose();
     _confirmation.dispose();
@@ -53,9 +51,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (missingEmail || missingPersonDetails) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Completa el correo electrónico y los datos personales requeridos.',
-          ),
+          content: Text('Completa los datos requeridos para crear la cuenta.'),
         ),
       );
       return;
@@ -77,7 +73,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         email: _email.text,
         password: _password.text,
         accountType: _accountType,
-        clubName: _clubName.text.trim(),
+        clubName: '',
       ),
     );
   }
@@ -90,34 +86,27 @@ class _RegisterScreenState extends State<RegisterScreen> {
     try {
       final club = await ClubRepository().findClubByEmail(_email.text);
       if (!mounted) return;
-      if (club != null) _applyExistingClub(club);
-      if (club == null && _clubName.text.trim().isEmpty) {
+      if (club == null) {
         setState(() => _lookingUpClub = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Ingresa el nombre del club.')),
-        );
+        setState(() {
+          _clubLookupError =
+              'No encontramos un club creado por la liga con ese correo. Verifica el correo oficial o contacta al administrador.';
+        });
         return;
       }
-      if (_name.text.trim().isEmpty || _document.text.trim().isEmpty) {
-        setState(() => _lookingUpClub = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Completa el nombre y documento del representante del club.',
-            ),
-          ),
-        );
-        return;
-      }
-      setState(() => _lookingUpClub = false);
+      setState(() {
+        _existingClub = club;
+        _lookingUpClub = false;
+        _clubLookupError = null;
+      });
       context.read<AuthBloc>().add(
         AuthRegisterRequested(
-          name: _name.text,
-          documentNumber: _document.text,
+          name: club.coachName,
+          documentNumber: club.coachDocument,
           email: _email.text,
           password: _password.text,
           accountType: 'club',
-          clubName: club?.name ?? _clubName.text.trim(),
+          clubName: club.name,
         ),
       );
     } on FirebaseException catch (error) {
@@ -136,26 +125,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _applyExistingClub(ClubModel club) {
-    setState(() {
-      _existingClub = club;
-      _clubLookupError = null;
-      _clubName.text = club.name;
-      if (club.coachName.trim().isNotEmpty) {
-        _name.text = club.coachName;
-      }
-      if (club.coachDocument.trim().isNotEmpty) {
-        _document.text = club.coachDocument;
-      }
-    });
-  }
-
   Future<void> _searchExistingClub() async {
     if (_email.text.trim().isEmpty) {
       setState(() => _clubLookupError = 'Ingresa el correo del club primero.');
       return;
     }
-    _clearExistingClubValues();
     setState(() {
       _lookingUpClub = true;
       _clubLookupError = null;
@@ -168,11 +142,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (club == null) {
         setState(() {
           _clubLookupError =
-              'No encontramos un club registrado con ese correo. Puedes continuar con el registro del club.';
+              'No encontramos un club creado por la liga con ese correo. Verifica el correo oficial o contacta al administrador.';
         });
         return;
       }
-      _applyExistingClub(club);
+      setState(() {
+        _existingClub = club;
+        _clubLookupError = null;
+      });
     } on FirebaseException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -189,29 +166,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _onClubNameChanged(String _) {
-    if (_existingClub == null) return;
-    setState(() {
-      _existingClub = null;
-      _clubLookupError = null;
-    });
-  }
-
   void _onEmailChanged(String _) {
     if (_existingClub == null && _clubLookupError == null) return;
-    _clearExistingClubValues();
     setState(() {
       _existingClub = null;
       _clubLookupError = null;
     });
-  }
-
-  void _clearExistingClubValues() {
-    final club = _existingClub;
-    if (club == null) return;
-    if (_clubName.text == club.name) _clubName.clear();
-    if (_name.text == club.coachName) _name.clear();
-    if (_document.text == club.coachDocument) _document.clear();
   }
 
   @override
@@ -311,47 +271,52 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         ),
                         if (isClubAccount) ...[
                           const SizedBox(height: 18),
+                          TextField(
+                            controller: _email,
+                            enabled: !loading,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Correo oficial del club',
+                            ),
+                            onChanged: _onEmailChanged,
+                          ),
+                          const SizedBox(height: 18),
                           ClubAccountRegistrationFields(
-                            clubNameController: _clubName,
                             lookupInProgress: _lookingUpClub,
                             existingClub: _existingClub,
                             lookupError: _clubLookupError,
                             onSearch: _searchExistingClub,
-                            onClubNameChanged: _onClubNameChanged,
+                          ),
+                        ] else ...[
+                          const SizedBox(height: 18),
+                          TextField(
+                            controller: _name,
+                            enabled: !loading,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Nombre completo',
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          TextField(
+                            controller: _document,
+                            enabled: !loading,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Número de documento',
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          TextField(
+                            controller: _email,
+                            enabled: !loading,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Correo electrónico',
+                            ),
+                            onChanged: _onEmailChanged,
                           ),
                         ],
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: _name,
-                          enabled: !loading,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: InputDecoration(
-                            labelText: isClubAccount
-                                ? 'Nombre del representante'
-                                : 'Nombre completo',
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: _document,
-                          enabled: !loading,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: isClubAccount
-                                ? 'Documento del representante'
-                                : 'Número de documento',
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-                        TextField(
-                          controller: _email,
-                          enabled: !loading,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Correo electrónico de la cuenta',
-                          ),
-                          onChanged: _onEmailChanged,
-                        ),
                         const SizedBox(height: 18),
                         TextField(
                           controller: _password,
