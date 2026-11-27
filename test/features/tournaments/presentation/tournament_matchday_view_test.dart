@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:handplay_demo/features/matches/presentation/screens/calendar_screen.dart';
 import 'package:handplay_demo/features/tournaments/domain/models/tournament_models.dart';
 import 'package:handplay_demo/features/tournaments/presentation/widgets/tournament_matchday_view.dart';
 
@@ -116,8 +117,64 @@ void main() {
     expect(find.text('Partido de segunda fase'), findsOneWidget);
     expect(find.byType(DropdownButtonFormField<int>), findsNothing);
     expect(find.byType(ChoiceChip), findsNothing);
+    expect(find.text('Estadísticas de la fecha'), findsNothing);
+    expect(find.text('JUEGOS'), findsNothing);
+  });
+
+  testWidgets('calendar tournament filter selects one tournament or all', (
+    tester,
+  ) async {
+    String? selectedTournamentId = 'tournament-1';
+    final tournaments = [
+      _tournament(id: 'tournament-1', name: 'Liga Norte'),
+      _tournament(id: 'tournament-2', name: 'Copa Sur'),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => CalendarTournamentFilter(
+              tournaments: tournaments,
+              selectedTournamentId: selectedTournamentId,
+              onChanged: (id) => setState(() => selectedTournamentId = id),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Copa Sur').last);
+    await tester.pumpAndSettle();
+    expect(selectedTournamentId, 'tournament-2');
+
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Todos los torneos').last);
+    await tester.pumpAndSettle();
+    expect(selectedTournamentId, isNull);
   });
 }
+
+Tournament _tournament({required String id, required String name}) =>
+    Tournament(
+      id: id,
+      adminId: 'admin-1',
+      name: name,
+      status: 'active',
+      startDate: null,
+      endDate: null,
+      format: 'todos_contra_todos',
+      categories: const [],
+      teamLimit: 4,
+      minPlayersPerTeam: 1,
+      maxPlayersPerTeam: 20,
+      publicRegistration: false,
+      registrationDeadline: null,
+      phaseDurations: const {},
+    );
 
 Map<String, dynamic> _match({
   required int round,

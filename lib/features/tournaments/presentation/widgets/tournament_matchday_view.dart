@@ -89,7 +89,9 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
     final selectedMatches = widget.showAllCalendarMatches
         ? (List<Map<String, dynamic>>.of(widget.matches)..sort(_compareMatches))
         : _visibleMatches;
-    final summary = _RoundSummary.fromMatches(selectedMatches);
+    final summary = widget.showAllCalendarMatches
+        ? null
+        : _RoundSummary.fromMatches(selectedMatches);
     final colors = Theme.of(context).colorScheme;
     final matchesByDay = <String, List<Map<String, dynamic>>>{};
     if (widget.showAllCalendarMatches) {
@@ -206,17 +208,19 @@ class _TournamentMatchdayViewState extends State<TournamentMatchdayView> {
           ),
         ],
         const SizedBox(height: 14),
-        _RoundStats(summary: summary),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          childrenPadding: const EdgeInsets.only(bottom: 8),
-          leading: Icon(Icons.emoji_events_outlined, color: colors.primary),
-          title: const Text(
-            'Estadísticas de la fecha',
-            style: TextStyle(fontWeight: FontWeight.w700),
+        if (summary case final roundSummary?) ...[
+          _RoundStats(summary: roundSummary),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: const EdgeInsets.only(bottom: 8),
+            leading: Icon(Icons.emoji_events_outlined, color: colors.primary),
+            title: const Text(
+              'Estadísticas de la fecha',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            children: [_RoundStatsDetails(summary: roundSummary)],
           ),
-          children: [_RoundStatsDetails(summary: summary)],
-        ),
+        ],
         const Divider(height: 1),
         if (selectedMatches.isEmpty)
           const Padding(

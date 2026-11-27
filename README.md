@@ -52,13 +52,13 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 - `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
 - El registro permite crear cuentas independientes de jugador o club. Para una cuenta de club, el primer dato solicitado es el correo oficial definido por la liga; el nombre del club y su representante se cargan del catálogo y los gestiona el administrador. El perfil recibe el rol `club`, sin permisos administrativos.
 - Si no existe un club del administrador de liga con ese correo, el registro de club no continúa. Una coincidencia única enlaza los datos existentes al perfil sin duplicar ni modificar el catálogo.
-- El perfil de club muestra en vivo los datos de representante y entrenador definidos por la liga. Desde «Mis equipos inscritos» puede consultar planillas de todos sus torneos y editar/re-enviar las pendientes o rechazadas.
+- El perfil de club muestra en vivo los datos oficiales y un resumen de sus planillas por torneo. Desde «Ver planillas» puede consultar el detalle y editar/re-enviar las pendientes o rechazadas.
 - Las solicitudes de `tournaments/{tournamentId}/registrations/{registrationId}` solo son visibles para la administración del torneo y la cuenta de entrenador vinculada.
 - `public_teams` es una proyección separada para las vistas públicas. Incluye el nombre del entrenador/director técnico, pero excluye documentos y datos de contacto personales.
 - El detalle de clubes lee `public_teams` por la ruta de cada torneo y no depende de una consulta `collectionGroup`; si falla esa carga, la información propia del club permanece visible.
 - La vista de jornadas permite cambiar de fase y fecha, con estadísticas del día y tarjetas de partidos con marcador, sede y estado.
-- El calendario global reutiliza esta vista por torneo, manteniendo sus filtros de fase y jornada independientes.
-- En el calendario, cada jornada agrupa todos los partidos de la misma fecha, incluso si pertenecen a rondas distintas; el selector indica cuántos encuentros se juegan ese día.
+- El calendario global reutiliza las tarjetas de partido, agrupa por torneo y fecha, y permite filtrar para mostrar un torneo o todos; no muestra estadísticas de jornada.
+- La vista de jornadas de un torneo agrupa los partidos de la misma fecha aunque pertenezcan a rondas distintas y muestra el número de encuentros de cada día.
 - La creación de partidos requiere permisos administrativos del torneo. Los oficiales asignados solo pueden actualizar los campos de operación del partido permitidos por las reglas.
 - La generación de fase 1 no reemplaza partidos ya existentes: bloquea regeneraciones para conservar programación, arbitraje y resultados.
 - Los playoffs avanzan por confirmación administrativa solo con resultados finalizados y planillas aprobadas; se generan semifinales 1.º vs. 4.º y 2.º vs. 3.º, y luego final y tercer puesto.

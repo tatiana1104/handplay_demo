@@ -10,8 +10,15 @@ import '../../../tournaments/presentation/widgets/tournament_matchday_view.dart'
 
 /// ES: Calendario global de partidos con la misma vista de jornadas del torneo.
 /// EN: Global match calendar using the tournament matchday view.
-class CalendarScreen extends StatelessWidget {
+class CalendarScreen extends StatefulWidget {
   const CalendarScreen({super.key});
+
+  @override
+  State<CalendarScreen> createState() => _CalendarScreenState();
+}
+
+class _CalendarScreenState extends State<CalendarScreen> {
+  String? _selectedTournamentId;
 
   bool _isRealAuthenticated(BuildContext context) {
     final state = context.watch<AuthBloc>().state;
@@ -96,17 +103,36 @@ class CalendarScreen extends StatelessWidget {
                 );
               }
 
+              final selectedTournamentId =
+                  tournamentIds.contains(_selectedTournamentId)
+                  ? _selectedTournamentId
+                  : null;
+              final visibleTournamentIds = selectedTournamentId == null
+                  ? tournamentIds
+                  : [selectedTournamentId];
+
               return ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
                 children: [
+                  CalendarTournamentFilter(
+                    tournaments: [
+                      for (final id in tournamentIds) tournaments[id]!,
+                    ],
+                    selectedTournamentId: selectedTournamentId,
+                    onChanged: (id) =>
+                        setState(() => _selectedTournamentId = id),
+                  ),
+                  const SizedBox(height: 12),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
-                      'Todos los partidos programados, agrupados por torneo y fecha.',
+                      selectedTournamentId == null
+                          ? 'Partidos programados, agrupados por torneo y fecha.'
+                          : 'Partidos programados de ${tournaments[selectedTournamentId]!.name}, agrupados por fecha.',
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
                   ),
-                  for (final tournamentId in tournamentIds) ...[
+                  for (final tournamentId in visibleTournamentIds) ...[
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 10),
                       child: Text(
@@ -131,6 +157,48 @@ class CalendarScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// ES: Permite mostrar todos los torneos o filtrar el calendario por uno.
+/// EN: Lets users show every tournament or filter the calendar to one.
+class CalendarTournamentFilter extends StatelessWidget {
+  const CalendarTournamentFilter({
+    required this.tournaments,
+    required this.selectedTournamentId,
+    required this.onChanged,
+    super.key,
+  });
+
+  final List<Tournament> tournaments;
+  final String? selectedTournamentId;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedValue = selectedTournamentId ?? 'all';
+    return DropdownButtonFormField<String>(
+      key: ValueKey(selectedValue),
+      initialValue: selectedValue,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Filtrar partidos por torneo',
+        prefixIcon: Icon(Icons.filter_list),
+        border: OutlineInputBorder(),
+      ),
+      items: [
+        const DropdownMenuItem(
+          value: 'all',
+          child: Text('Todos los torneos'),
+        ),
+        for (final tournament in tournaments)
+          DropdownMenuItem(
+            value: tournament.id,
+            child: Text(tournament.name, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (value) => onChanged(value == 'all' ? null : value),
     );
   }
 }

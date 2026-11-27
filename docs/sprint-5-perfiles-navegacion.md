@@ -83,7 +83,7 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - El registro de club solicita primero el correo oficial de un club creado por la liga. El nombre del club y los datos del representante se cargan desde el catálogo y son administrados por la liga; no se permite crear cuentas para clubes que no estén en él.
 - Antes de crear la cuenta se busca una coincidencia única por correo en `clubs`. Se cargan el ID y todos los datos del registro al perfil privado, y el perfil muestra la información de entrenador y asistente. Los datos del catálogo no se modifican.
 - El perfil del club consulta el catálogo oficial en vivo para mostrar representante y entrenador; solo el administrador de liga puede modificar esos datos.
-- La pantalla «Mis equipos inscritos» consulta planillas por el correo oficial del club en todos los torneos. Permite editar y reenviar estados pendientes o rechazados; la regla de Firestore impide editar planillas aprobadas o ajenas.
+- El perfil del club muestra sus planillas por torneo y ofrece «Ver planillas» para consultar el detalle. Se permite editar y reenviar estados pendientes o rechazados; la regla de Firestore impide editar planillas aprobadas o ajenas.
 - El banner se incorporó a listado, detalle y alta de árbitros, calendario, equipos y perfil.
 - Visitantes ven Home, Calendario e Iniciar sesión; usuarios autenticados ven Perfil según permisos.
 - Se resolvieron problemas de navegación con `go_router`, `Navigator.push` y limpieza de pila al volver a Home.
