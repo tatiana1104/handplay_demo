@@ -70,9 +70,11 @@ Completar la operación del partido en vivo y la planilla digital.
 - Alta, edición y consulta de árbitros por documento, nombre, correo, teléfono y acreditación.
 - Perfil de árbitro con accesos a sus fichas de jugador o entrenador cuando corresponda.
 - Jornadas navegables desde el detalle del torneo.
+- Vista de partidos por fase con selector de jornadas, resumen de juegos, empates, goles y promedio, y tarjetas con marcador, estado, equipos, fecha y sede.
 - Calendario global con agrupación por día, hora, sede, equipos y estado.
 - Estados normalizados: `Por iniciar`, `Jugando` y `Finalizado`.
 - Presentación consistente de local a la izquierda y visitante a la derecha.
+- La ficha de clubes carga resúmenes consultando la ruta `public_teams` de cada torneo, sin depender de un `collectionGroup`.
 - Resolución de nombres, identificadores, colores y uniformes sin mostrar UIDs durante la carga.
 - Asignación manual de dos árbitros de campo, cronometrista y anotador.
 - Validación de conflicto cuando un árbitro pertenece a la plantilla local o visitante.
