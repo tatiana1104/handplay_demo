@@ -228,36 +228,43 @@ class ProfileScreen extends StatelessWidget {
               const SizedBox(height: 12),
               if (!isClubOnly)
                 Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () =>
-                          context.push(RouteNames.editProfile, extra: profile),
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Editar perfil'),
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => context.push(
+                          RouteNames.editProfile,
+                          extra: profile,
+                        ),
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Editar perfil'),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push(RouteNames.changePassword),
-                      icon: const Icon(Icons.lock_reset_outlined),
-                      label: const Text('Cambiar contraseña'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            context.push(RouteNames.changePassword),
+                        icon: const Icon(Icons.lock_reset_outlined),
+                        label: const Text('Cambiar contraseña'),
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
               if (hasRole('entrenador'))
                 _roleButton(
                   context,
                   'Entrenador',
                   Icons.sports_outlined,
-                  () => _showRoleSheet(
-                    context,
-                    'Ficha de entrenador',
-                    profile,
-                    ['clubName', 'clubEmail', 'teamName'],
-                  ),
+                  () =>
+                      _showRoleSheet(context, 'Ficha de entrenador', profile, [
+                        'coachName',
+                        'coachDocument',
+                        'coachEmail',
+                        'phone',
+                        'clubName',
+                        'teamName',
+                        'category',
+                      ], registrationsField: 'coachRegistrations'),
                 ),
               if (hasRole('arbitro') ||
                   hasRole('árbitro') ||
@@ -280,7 +287,7 @@ class ProfileScreen extends StatelessWidget {
                     'shirtNumber',
                     'position',
                     'teamName',
-                  ]),
+                  ], registrationsField: 'playerRegistrations'),
                 ),
               if (hasRole('club')) ...[
                 ClubAccountProfileSection(
@@ -326,8 +333,9 @@ class ProfileScreen extends StatelessWidget {
     BuildContext context,
     String title,
     Map<String, dynamic> profile,
-    List<String> fields,
-  ) {
+    List<String> fields, {
+    String? registrationsField,
+  }) {
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -348,10 +356,72 @@ class ProfileScreen extends StatelessWidget {
                       : 'No registrado',
                 ),
               ),
+            if (registrationsField != null)
+              ..._registrationTiles(profile, registrationsField),
           ],
         ),
       ),
     );
+  }
+
+  List<Widget> _registrationTiles(
+    Map<String, dynamic> profile,
+    String registrationsField,
+  ) {
+    final value = profile[registrationsField];
+    if (value is! Map || value.isEmpty) return const [];
+    final registrations =
+        value.entries
+            .where((entry) => entry.value is Map)
+            .map(
+              (entry) => MapEntry(
+                entry.key.toString(),
+                Map<String, dynamic>.from(entry.value as Map),
+              ),
+            )
+            .toList()
+          ..sort((first, second) {
+            final firstName = first.value['tournamentName']?.toString() ?? '';
+            final secondName = second.value['tournamentName']?.toString() ?? '';
+            return firstName.compareTo(secondName);
+          });
+    if (registrations.isEmpty) return const [];
+
+    return [
+      const Divider(height: 28),
+      const Text(
+        'Inscripciones verificadas por la liga',
+        style: TextStyle(fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 8),
+      for (final registration in registrations)
+        Card(
+          child: ListTile(
+            title: Text(
+              registration.value['teamName']?.toString().trim().isNotEmpty ==
+                      true
+                  ? registration.value['teamName'].toString()
+                  : 'Equipo',
+            ),
+            subtitle: Text(
+              [
+                    registration.value['tournamentName'],
+                    registration.value['name'],
+                    registration.value['clubName'],
+                    registration.value['category'],
+                    if (registration.value['shirtNumber'] != null)
+                      'Dorsal ${registration.value['shirtNumber']}',
+                    registration.value['position'],
+                    registration.value['coachEmail'],
+                    registration.value['coachPhone'],
+                  ]
+                  .map((item) => item?.toString().trim() ?? '')
+                  .where((item) => item.isNotEmpty)
+                  .join(' · '),
+            ),
+          ),
+        ),
+    ];
   }
 
   /// ES: Traduce nombres de campos Firestore a etiquetas legibles.

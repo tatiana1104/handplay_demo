@@ -131,60 +131,6 @@ class _PendingRegistrationsScreenState
         ),
         SetOptions(merge: true),
       );
-      final profiles = FirebaseFirestore.instance.collection(
-        'profile_directory',
-      );
-      final users = FirebaseFirestore.instance.collection('users');
-      final currentPlayers =
-          (current['players'] as List?)
-              ?.whereType<Map>()
-              .map((player) => Map<String, dynamic>.from(player))
-              .toList() ??
-          const <Map<String, dynamic>>[];
-      final coachDocument = current['coachDocument']?.toString().trim() ?? '';
-      final coachMatches = await profiles
-          .where('document', isEqualTo: coachDocument)
-          .limit(1)
-          .get();
-      final coachRef = coachMatches.docs.isEmpty
-          ? profiles.doc('document_$coachDocument')
-          : coachMatches.docs.first.reference;
-      batch.set(coachRef, {
-        'roles': FieldValue.arrayUnion(['entrenador']),
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-
-      for (final player in currentPlayers) {
-        final document = player['document']?.toString().trim() ?? '';
-        if (document.isEmpty) continue;
-        final playerMatches = await profiles
-            .where('document', isEqualTo: document)
-            .limit(1)
-            .get();
-        final playerRef = playerMatches.docs.isEmpty
-            ? profiles.doc('document_$document')
-            : playerMatches.docs.first.reference;
-        batch.set(playerRef, {
-          'roles': FieldValue.arrayUnion(['jugador']),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-        final playerUsers = await users
-            .where('document', isEqualTo: document)
-            .limit(1)
-            .get();
-        final playerUsersByNumber = playerUsers.docs.isEmpty
-            ? await users
-                  .where('documentNumber', isEqualTo: document)
-                  .limit(1)
-                  .get()
-            : playerUsers;
-        if (playerUsersByNumber.docs.isNotEmpty) {
-          batch.set(playerUsersByNumber.docs.first.reference, {
-            'roles': FieldValue.arrayUnion(['jugador']),
-            'updatedAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        }
-      }
     } else {
       batch.delete(
         FirebaseFirestore.instance
@@ -195,16 +141,354 @@ class _PendingRegistrationsScreenState
       );
     }
     await batch.commit();
+    var linkedProfiles = true;
+    var linkedAccount = false;
+    if (status == 'approved') {
+      try {
+        linkedAccount = await _syncApprovedRegistrationProfiles(current, id);
+      } on FirebaseException catch (_) {
+        linkedProfiles = false;
+      } on StateError catch (_) {
+        linkedProfiles = false;
+      }
+    }
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            status == 'approved'
-                ? 'Solicitud aprobada.'
-                : 'Solicitud rechazada.',
+            status != 'approved'
+                ? 'Solicitud rechazada.'
+                : linkedProfiles
+                ? linkedAccount
+                      ? 'Solicitud aprobada y cuentas vinculadas.'
+                      : 'Solicitud aprobada; fichas guardadas para vincular cuando existan las cuentas.'
+                : 'Solicitud aprobada, pero no se pudieron vincular todas las fichas. Revisa los documentos duplicados o permisos.',
           ),
         ),
       );
+    }
+  }
+
+  /// ES: Vincula los datos de una inscripción aprobada con cuentas existentes.
+  /// EN: Links approved registration details to existing user accounts.
+  Future<bool> _syncApprovedRegistrationProfiles(
+    Map<String, dynamic> registration,
+    String registrationId,
+  ) async {
+    final firestore = FirebaseFirestore.instance;
+    final users = firestore.collection('users');
+    final directory = firestore.collection('profile_directory');
+    final userUpdates = <String, Map<String, dynamic>>{};
+    final userRefs = <String, DocumentReference<Map<String, dynamic>>>{};
+    final directoryUpdates = <String, Map<String, dynamic>>{};
+    final directoryRefs = <String, DocumentReference<Map<String, dynamic>>>{};
+    var accountMatched = false;
+
+    Map<String, dynamic> asMap(Object? value) =>
+        value is Map ? Map<String, dynamic>.from(value) : <String, dynamic>{};
+
+    Set<String> rolesFor(Map<String, dynamic> profile) {
+      final roles = (profile['roles'] as List? ?? const [])
+          .map((role) => role.toString().trim().toLowerCase())
+          .where((role) => role.isNotEmpty)
+          .toSet();
+      final legacyRole = profile['rol']?.toString().trim().toLowerCase();
+      if (legacyRole != null && legacyRole.isNotEmpty) roles.add(legacyRole);
+      return roles;
+    }
+
+    void queueProfile({
+      required DocumentReference<Map<String, dynamic>> ref,
+      required Map<String, dynamic> existing,
+      required Map<String, Map<String, dynamic>> updates,
+      required Map<String, DocumentReference<Map<String, dynamic>>> refs,
+      required String role,
+      required String document,
+      required String registrationsField,
+      required Map<String, dynamic> record,
+      required Map<String, dynamic> defaults,
+    }) {
+      final update = updates.putIfAbsent(ref.path, () {
+        final roles = rolesFor(existing)..add(role);
+        return {
+          'roles': roles.toList()..sort(),
+          'document': document,
+          'documentNumber': document,
+        };
+      });
+      refs[ref.path] = ref;
+      final roles = Set<String>.from(update['roles'] as List)..add(role);
+      update['roles'] = roles.toList()..sort();
+      final registrations = asMap(
+        update[registrationsField] ?? existing[registrationsField],
+      );
+      registrations[registrationId] = record;
+      update[registrationsField] = registrations;
+      for (final entry in defaults.entries) {
+        final current = update[entry.key] ?? existing[entry.key];
+        if (current == null || current.toString().trim().isEmpty) {
+          update[entry.key] = entry.value;
+        }
+      }
+    }
+
+    Future<List<DocumentSnapshot<Map<String, dynamic>>>> findUsers(
+      String document, {
+      String? email,
+    }) async {
+      final matches = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final field in ['document', 'documentNumber']) {
+        final result = await users.where(field, isEqualTo: document).get();
+        for (final user in result.docs) {
+          matches[user.id] = user;
+        }
+      }
+      if (matches.isEmpty && email?.isNotEmpty == true) {
+        final emailMatches = await users.where('email', isEqualTo: email).get();
+        for (final user in emailMatches.docs) {
+          final existingDocument =
+              (user.data()['document'] ?? user.data()['documentNumber'])
+                  ?.toString()
+                  .trim() ??
+              '';
+          if (existingDocument.isNotEmpty && existingDocument != document) {
+            throw StateError(
+              'El correo del entrenador ya está asociado a otro documento.',
+            );
+          }
+          matches[user.id] = user;
+        }
+      }
+      if (matches.length > 1) {
+        throw StateError(
+          'Hay varias cuentas asociadas al documento $document.',
+        );
+      }
+      return matches.values.toList();
+    }
+
+    Future<List<DocumentSnapshot<Map<String, dynamic>>>> findDirectory(
+      String document,
+    ) async {
+      final matches = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final field in ['document', 'documentNumber']) {
+        final result = await directory.where(field, isEqualTo: document).get();
+        for (final profile in result.docs) {
+          matches[profile.id] = profile;
+        }
+      }
+      return matches.values.toList();
+    }
+
+    Future<void> linkPerson({
+      required String role,
+      required String document,
+      String? email,
+      required String registrationsField,
+      required Map<String, dynamic> record,
+      required Map<String, dynamic> defaults,
+    }) async {
+      if (document.isEmpty) return;
+      final userMatches = await findUsers(document, email: email);
+      accountMatched = accountMatched || userMatches.isNotEmpty;
+      for (final user in userMatches) {
+        queueProfile(
+          ref: user.reference,
+          existing: user.data() ?? <String, dynamic>{},
+          updates: userUpdates,
+          refs: userRefs,
+          role: role,
+          document: document,
+          registrationsField: registrationsField,
+          record: record,
+          defaults: defaults,
+        );
+      }
+      var directoryMatches = await findDirectory(document);
+      if (directoryMatches.isEmpty) {
+        final indexRef = directory.doc(
+          'document_${document.replaceAll('/', '_')}',
+        );
+        final index = await indexRef.get();
+        if (index.exists) {
+          directoryMatches = [index];
+        } else {
+          final roles = <String>{role};
+          final update = <String, dynamic>{
+            'document': document,
+            'documentNumber': document,
+            'roles': roles.toList(),
+            registrationsField: {registrationId: record},
+            ...defaults,
+            'updatedAt': FieldValue.serverTimestamp(),
+          };
+          directoryUpdates[indexRef.path] = update;
+          directoryRefs[indexRef.path] = indexRef;
+          return;
+        }
+      }
+      for (final profile in directoryMatches) {
+        queueProfile(
+          ref: profile.reference,
+          existing: profile.data() ?? <String, dynamic>{},
+          updates: directoryUpdates,
+          refs: directoryRefs,
+          role: role,
+          document: document,
+          registrationsField: registrationsField,
+          record: record,
+          defaults: defaults,
+        );
+      }
+    }
+
+    final coachDocument =
+        registration['coachDocument']?.toString().trim() ?? '';
+    final coachName = registration['coachName']?.toString().trim() ?? '';
+    final coachEmail = registration['coachEmail']?.toString().trim() ?? '';
+    final coachPhone = registration['coachPhone']?.toString().trim() ?? '';
+    final teamName = registration['teamName']?.toString().trim() ?? '';
+    final clubName = registration['clubName']?.toString().trim() ?? '';
+    final category = registration['category']?.toString().trim() ?? '';
+    await linkPerson(
+      role: 'entrenador',
+      document: coachDocument,
+      email: coachEmail,
+      registrationsField: 'coachRegistrations',
+      record: {
+        'registrationId': registrationId,
+        'tournamentId': widget.tournamentId,
+        'tournamentName': widget.tournamentName,
+        'teamName': teamName,
+        'clubName': clubName,
+        'category': category,
+        'coachName': coachName,
+        'coachEmail': coachEmail,
+        'coachPhone': coachPhone,
+      },
+      defaults: {
+        'coachName': coachName,
+        'coachDocument': coachDocument,
+        'coachEmail': coachEmail,
+        'phone': coachPhone,
+        'teamName': teamName,
+        'clubName': clubName,
+        'category': category,
+      },
+    );
+
+    final players = (registration['players'] as List? ?? const [])
+        .whereType<Map>()
+        .map((player) => Map<String, dynamic>.from(player));
+    for (final player in players) {
+      final document = player['document']?.toString().trim() ?? '';
+      final name = player['name']?.toString().trim() ?? '';
+      final number = player['number']?.toString().trim() ?? '';
+      final position = player['position']?.toString().trim() ?? '';
+      final gender = player['gender']?.toString().trim() ?? '';
+      final shirtNumber = int.tryParse(number);
+      final playerDefaults = <String, dynamic>{
+        'leagueName': name,
+        'position': position,
+        'teamName': teamName,
+        'clubName': clubName,
+        'category': category,
+      };
+      if (shirtNumber != null) playerDefaults['shirtNumber'] = shirtNumber;
+      await linkPerson(
+        role: 'jugador',
+        document: document,
+        registrationsField: 'playerRegistrations',
+        record: {
+          'registrationId': registrationId,
+          'tournamentId': widget.tournamentId,
+          'tournamentName': widget.tournamentName,
+          'teamName': teamName,
+          'clubName': clubName,
+          'category': category,
+          'name': name,
+          'shirtNumber': number,
+          'position': position,
+          'gender': gender,
+        },
+        defaults: playerDefaults,
+      );
+    }
+
+    final batch = firestore.batch();
+    for (final entry in userUpdates.entries) {
+      batch.set(
+        userRefs[entry.key]!,
+        entry.value..['updatedAt'] = FieldValue.serverTimestamp(),
+        SetOptions(merge: true),
+      );
+    }
+    for (final entry in directoryUpdates.entries) {
+      batch.set(
+        directoryRefs[entry.key]!,
+        entry.value..['updatedAt'] = FieldValue.serverTimestamp(),
+        SetOptions(merge: true),
+      );
+    }
+    await batch.commit();
+    return accountMatched;
+  }
+
+  /// ES: Permite al administrador autorizar la vinculación de una ficha aprobada.
+  /// EN: Lets an administrator authorize linking an approved registration.
+  Future<void> _linkApprovedRegistration(
+    BuildContext context,
+    String registrationId,
+    Map<String, dynamic> registration,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Vincular fichas de liga'),
+        content: const Text(
+          'Confirma que verificaste los documentos de entrenador y jugadores. '
+          'Se mostrarán en las cuentas que coincidan exactamente.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Vincular fichas'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      final linkedAccount = await _syncApprovedRegistrationProfiles(
+        registration,
+        registrationId,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            linkedAccount
+                ? 'Fichas vinculadas correctamente.'
+                : 'No se encontró una cuenta; las fichas quedaron preparadas para vincular.',
+          ),
+        ),
+      );
+    } on FirebaseException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('No se pudieron vincular las fichas: ${error.code}.'),
+        ),
+      );
+    } on StateError catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.message)));
     }
   }
 
@@ -485,6 +769,16 @@ class _PendingRegistrationsScreenState
                                 ),
                               ),
                             ],
+                          )
+                        else if (_selectedStatus == 'approved')
+                          OutlinedButton.icon(
+                            onPressed: () => _linkApprovedRegistration(
+                              context,
+                              doc.id,
+                              data,
+                            ),
+                            icon: const Icon(Icons.link),
+                            label: const Text('Vincular fichas de liga'),
                           )
                         else
                           Text(
