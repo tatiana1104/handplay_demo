@@ -14,6 +14,169 @@ initializeApp();
 
 const db = getFirestore();
 
+const leagueRoles = new Set(['jugador', 'entrenador', 'arbitro']);
+const linkedProfileFields = [
+  'displayName',
+  'phone',
+  'accreditation',
+  'category',
+  'nivel',
+  'shirtNumber',
+  'position',
+  'teamName',
+  'clubName',
+  'coachName',
+  'coachDocument',
+  'coachEmail',
+];
+
+function isLeagueProfile(profile) {
+  return profile.leagueReferee === true
+    || profile.coachRegistrations != null
+    || profile.playerRegistrations != null;
+}
+
+async function applyLeagueProfiles(uid, profiles) {
+  if (profiles.length === 0) return;
+
+  const userRef = db.collection('users').doc(uid);
+  const userSnapshot = await userRef.get();
+  if (!userSnapshot.exists) return;
+
+  const userData = userSnapshot.data() || {};
+  const roles = new Set(
+    (Array.isArray(userData.roles) ? userData.roles : [])
+      .map((role) => String(role).trim().toLowerCase())
+      .filter(Boolean),
+  );
+  const updates = {};
+
+  for (const profile of profiles) {
+    for (const role of Array.isArray(profile.roles) ? profile.roles : []) {
+      const normalizedRole = String(role).trim().toLowerCase();
+      if (leagueRoles.has(normalizedRole)) roles.add(normalizedRole);
+    }
+
+    for (const field of linkedProfileFields) {
+      const value = profile[field];
+      if (
+        value == null
+        || (typeof value === 'string' && value.trim().length === 0)
+      ) {
+        continue;
+      }
+
+      const currentValue = updates[field] ?? userData[field];
+      const leagueOwnedField = field === 'accreditation' || field === 'nivel';
+      if (
+        leagueOwnedField
+        || currentValue == null
+        || (typeof currentValue === 'string' && currentValue.trim().length === 0)
+      ) {
+        updates[field] = value;
+      }
+    }
+
+    for (const field of ['coachRegistrations', 'playerRegistrations']) {
+      if (profile[field] == null) continue;
+      updates[field] = {
+        ...(userData[field] || {}),
+        ...(updates[field] || {}),
+        ...profile[field],
+      };
+    }
+  }
+
+  if (roles.size > 0) updates.roles = Array.from(roles).sort();
+  if (Object.keys(updates).length === 0) return;
+
+  await userRef.set({
+    ...updates,
+    uid,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+}
+
+async function findLeagueProfiles(document) {
+  const directory = db.collection('profile_directory');
+  const results = await Promise.all([
+    directory.where('document', '==', document).get(),
+    directory.where('documentNumber', '==', document).get(),
+    directory.doc(`document_${document.replaceAll('/', '_')}`).get(),
+  ]);
+  const profiles = new Map();
+  for (const result of results) {
+    if (result.docs) {
+      for (const profile of result.docs) profiles.set(profile.id, profile.data());
+    } else if (result.exists) {
+      profiles.set(result.id, result.data());
+    }
+  }
+  return Array.from(profiles.values()).filter(isLeagueProfile);
+}
+
+async function syncLeagueProfilesToAccount(uid, document) {
+  if (!document) return;
+  const profiles = await findLeagueProfiles(document);
+  await applyLeagueProfiles(uid, profiles);
+}
+
+exports.syncLeagueProfilesOnAccountCreated = onDocumentCreated(
+  'users/{uid}',
+  async (event) => {
+    const user = event.data?.data();
+    const document = String(user?.document || user?.documentNumber || '').trim();
+    if (document) {
+      await syncLeagueProfilesToAccount(event.params.uid, document);
+    }
+  },
+);
+
+async function syncLeagueProfileDirectoryEntry(profile) {
+  if (!profile || !isLeagueProfile(profile)) return;
+  const document = String(profile.document || profile.documentNumber || '').trim();
+  if (!document) return;
+
+  const users = db.collection('users');
+  const results = await Promise.all([
+    users.where('document', '==', document).get(),
+    users.where('documentNumber', '==', document).get(),
+  ]);
+  const accounts = new Map();
+  for (const result of results) {
+    for (const account of result.docs) accounts.set(account.id, account);
+  }
+
+  const authenticatedAccounts = [];
+  for (const account of accounts.values()) {
+    try {
+      await getAuth().getUser(account.id);
+      authenticatedAccounts.push(account);
+    } catch (error) {
+      if (error.code !== 'auth/user-not-found') throw error;
+    }
+  }
+  if (authenticatedAccounts.length > 1) {
+    logger.warn('Multiple authenticated accounts share a league document', {
+      document,
+    });
+    return;
+  }
+  if (authenticatedAccounts.length === 1) {
+    await applyLeagueProfiles(authenticatedAccounts[0].id, [profile]);
+  }
+}
+
+exports.syncLeagueProfileOnDirectoryCreated = onDocumentCreated(
+  'profile_directory/{profileId}',
+  async (event) => syncLeagueProfileDirectoryEntry(event.data?.data()),
+);
+
+exports.syncLeagueProfileOnDirectoryUpdated = onDocumentUpdated(
+  'profile_directory/{profileId}',
+  async (event) => syncLeagueProfileDirectoryEntry(event.data?.after.data()),
+);
+
 function makePublicTeamSummary(registration, registrationId) {
   const players = Array.isArray(registration.players) ? registration.players : [];
   return {

@@ -274,8 +274,10 @@ class ProfileScreen extends StatelessWidget {
                   'Árbitro',
                   Icons.sports_handball_outlined,
                   () => _showRoleSheet(context, 'Ficha de árbitro', profile, [
+                    'accreditation',
                     'category',
                     'phone',
+                    'teamName',
                   ]),
                 ),
               if (hasRole('jugador') || hasRole('player'))
@@ -441,6 +443,7 @@ class ProfileScreen extends StatelessWidget {
       'assistantDocument': 'Documento del asistente',
       'assistantEmail': 'Correo del asistente',
       'teamName': 'Equipo',
+      'accreditation': 'Acreditación de árbitro',
       'category': 'Categoría',
       'phone': 'Teléfono',
       'shirtNumber': 'Número de camiseta',

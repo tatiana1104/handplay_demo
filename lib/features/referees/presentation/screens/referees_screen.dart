@@ -1010,16 +1010,19 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
     setState(() => _loading = true);
     try {
       final users = FirebaseFirestore.instance.collection('users');
+      final directory = FirebaseFirestore.instance.collection(
+        'profile_directory',
+      );
       final documentNumber = _document.text.trim();
       final email = _email.text.trim().toLowerCase();
-      final matches = await Future.wait([
+      final userMatches = await Future.wait([
         if (email.isNotEmpty) users.where('email', isEqualTo: email).get(),
         if (email.isNotEmpty) users.where('correo', isEqualTo: email).get(),
         users.where('document', isEqualTo: documentNumber).get(),
         users.where('documentNumber', isEqualTo: documentNumber).get(),
       ]);
       final matchedDocs = <String, DocumentSnapshot<Map<String, dynamic>>>{
-        for (final result in matches)
+        for (final result in userMatches)
           for (final doc in result.docs) doc.id: doc,
       };
       if (_userRef != null && _userRef!.parent.id == 'users') {
@@ -1028,13 +1031,49 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
           matchedDocs[current.id] = current;
         }
       }
-      if (matchedDocs.isEmpty) {
-        final newRef = users.doc();
-        matchedDocs[newRef.id] = await newRef.get();
+      if (matchedDocs.length > 1) {
+        throw StateError(
+          'Hay varias cuentas asociadas a este árbitro. Revisa los documentos antes de guardar.',
+        );
       }
+      final directoryMatches = await Future.wait([
+        directory.where('document', isEqualTo: documentNumber).get(),
+        directory.where('documentNumber', isEqualTo: documentNumber).get(),
+      ]);
+      final matchedProfiles = <String, DocumentSnapshot<Map<String, dynamic>>>{
+        for (final result in directoryMatches)
+          for (final profile in result.docs) profile.id: profile,
+      };
+      final existingDirectory = <String, dynamic>{};
+      final existingProfileRoles = <String>{};
+      for (final profile in matchedProfiles.values) {
+        final data = profile.data() ?? <String, dynamic>{};
+        existingDirectory.addAll(data);
+        existingProfileRoles.addAll(
+          (data['roles'] as List? ?? const [])
+              .map((role) => role.toString().trim().toLowerCase())
+              .where((role) => role.isNotEmpty),
+        );
+        final legacyProfileRole = data['rol']?.toString().trim().toLowerCase();
+        if (legacyProfileRole != null && legacyProfileRole.isNotEmpty) {
+          existingProfileRoles.add(legacyProfileRole);
+        }
+      }
+      existingProfileRoles.add('arbitro');
+
       final batch = FirebaseFirestore.instance.batch();
       for (final doc in matchedDocs.values) {
         final existingData = doc.data() ?? <String, dynamic>{};
+        final existingDocument =
+            (existingData['document'] ?? existingData['documentNumber'])
+                ?.toString()
+                .trim() ??
+            '';
+        if (existingDocument.isNotEmpty && existingDocument != documentNumber) {
+          throw StateError(
+            'El correo ingresado pertenece a una cuenta con otro documento.',
+          );
+        }
         final roles =
             (existingData['roles'] as List?)
                 ?.map((role) => role.toString().trim().toLowerCase())
@@ -1047,6 +1086,7 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
             .toLowerCase();
         if (primaryRole != null && primaryRole.isNotEmpty)
           roles.add(primaryRole);
+        roles.addAll(existingProfileRoles);
         roles.add('arbitro');
         batch.set(doc.reference, {
           'uid': existingData['uid'] ?? doc.id,
@@ -1054,8 +1094,10 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
           'displayName': _name.text.trim().isNotEmpty
               ? _name.text.trim()
               : (existingData['displayName'] ?? ''),
-          'email': email,
-          'phone': _phone.text.trim(),
+          'email': email.isNotEmpty ? email : existingData['email'] ?? '',
+          'phone': _phone.text.trim().isNotEmpty
+              ? _phone.text.trim()
+              : existingData['phone'] ?? '',
           'document': documentNumber,
           'documentNumber': documentNumber,
           'category': _accreditation,
@@ -1064,6 +1106,27 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }
+      final directoryRef = directory.doc(
+        'document_${documentNumber.replaceAll('/', '_')}',
+      );
+      batch.set(directoryRef, {
+        'document': documentNumber,
+        'documentNumber': documentNumber,
+        'displayName': _name.text.trim().isNotEmpty
+            ? _name.text.trim()
+            : existingDirectory['displayName'] ?? '',
+        if (email.isNotEmpty || existingDirectory['email'] != null)
+          'email': email.isNotEmpty ? email : existingDirectory['email'],
+        if (_phone.text.trim().isNotEmpty || existingDirectory['phone'] != null)
+          'phone': _phone.text.trim().isNotEmpty
+              ? _phone.text.trim()
+              : existingDirectory['phone'],
+        'category': _accreditation,
+        'accreditation': _accreditation,
+        'roles': existingProfileRoles.toList(),
+        'leagueReferee': true,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
       await batch.commit();
       if (mounted) Navigator.pop(context);
     } on FirebaseException catch (error) {
@@ -1073,6 +1136,12 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
             content: Text('No se pudo guardar el árbitro: ${error.code}'),
           ),
         );
+      }
+    } on StateError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => _loading = false);
