@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+typedef RefereeDirectoryProfile = ({String id, Map<String, dynamic> data});
+
 /// Un árbitro único, aunque exista en varios documentos de `users`
 /// (p. ej. la cuenta de login y el registro creado desde el panel de árbitros).
 /// EN: One logical referee even when multiple `users` documents describe them.
@@ -11,11 +13,16 @@ class RefereeOption {
 
   /// ES: Crea una opción de árbitro con sus IDs alias.
   /// EN: Creates a referee option with its alias IDs.
-  const RefereeOption({required this.id, required this.name, required this.email, required this.aliasIds});
+  const RefereeOption({
+    required this.id,
+    required this.name,
+    required this.email,
+    required this.aliasIds,
+  });
 }
 
-/// ES: Agrupa documentos duplicados y ofrece árbitros únicos para formularios.
-/// EN: Groups duplicate documents and exposes unique referees to forms.
+/// ES: Agrupa cuentas y fichas de liga para ofrecer árbitros únicos.
+/// EN: Groups accounts and league profiles into unique referee options.
 class RefereeDirectory {
   final List<RefereeOption> options;
 
@@ -23,23 +30,31 @@ class RefereeDirectory {
 
   /// ES: Construye el directorio agrupando documentos que comparten identidad.
   /// EN: Builds the directory by grouping documents that share an identity.
-  factory RefereeDirectory.fromDocs(Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs) {
-    final groups = <List<QueryDocumentSnapshot<Map<String, dynamic>>>>[];
+  factory RefereeDirectory.fromDocs(
+    Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) => RefereeDirectory.fromProfiles(
+    docs.map((doc) => (id: doc.id, data: doc.data())),
+  );
+
+  factory RefereeDirectory.fromProfiles(
+    Iterable<RefereeDirectoryProfile> profiles,
+  ) {
+    final groups = <List<RefereeDirectoryProfile>>[];
     final groupKeys = <Set<String>>[];
 
-    for (final doc in docs) {
-      final keys = _identityKeys(doc);
+    for (final profile in profiles) {
+      final keys = _identityKeys(profile);
       final matching = <int>[
         for (var i = 0; i < groupKeys.length; i++)
           if (groupKeys[i].intersection(keys).isNotEmpty) i,
       ];
       if (matching.isEmpty) {
-        groups.add([doc]);
+        groups.add([profile]);
         groupKeys.add(keys);
         continue;
       }
       final target = matching.first;
-      groups[target].add(doc);
+      groups[target].add(profile);
       groupKeys[target].addAll(keys);
       for (final index in matching.skip(1).toList().reversed) {
         groups[target].addAll(groups.removeAt(index));
@@ -47,24 +62,45 @@ class RefereeDirectory {
       }
     }
 
-    final options = groups.map((group) {
-      group.sort(_preferAuthAccount);
-      final primary = group.first;
-      final data = primary.data();
-      final name = _firstNonEmpty(group.map((doc) => doc.data()['displayName'] ?? doc.data()['nombre'])) ?? 'Árbitro';
-      final email = _firstNonEmpty(group.map((doc) => doc.data()['email'] ?? doc.data()['correo']))?.toLowerCase();
-      return RefereeOption(
-        id: primary.id,
-        name: name,
-        email: email ?? data['email']?.toString(),
-        aliasIds: {
-          for (final doc in group) doc.id,
-          for (final doc in group)
-            if ((doc.data()['uid'] ?? '').toString().isNotEmpty) doc.data()['uid'].toString(),
-        },
-      );
-    }).toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final options =
+        groups
+            .where(
+              (group) =>
+                  group.any((profile) => _isRefereeProfile(profile.data)),
+            )
+            .map((group) {
+              group.sort(_preferAuthAccount);
+              final primary = group.first;
+              final data = primary.data;
+              final name =
+                  _firstNonEmpty(
+                    group.map(
+                      (profile) =>
+                          profile.data['displayName'] ?? profile.data['nombre'],
+                    ),
+                  ) ??
+                  'Árbitro';
+              final email = _firstNonEmpty(
+                group.map(
+                  (profile) => profile.data['email'] ?? profile.data['correo'],
+                ),
+              )?.toLowerCase();
+              return RefereeOption(
+                id: primary.id,
+                name: name,
+                email: email ?? data['email']?.toString(),
+                aliasIds: {
+                  for (final profile in group) profile.id,
+                  for (final profile in group)
+                    if ((profile.data['uid'] ?? '').toString().isNotEmpty)
+                      profile.data['uid'].toString(),
+                },
+              );
+            })
+            .toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
 
     return RefereeDirectory._(options);
   }
@@ -85,40 +121,67 @@ class RefereeDirectory {
 
   /// ES: Genera claves de identidad para relacionar documentos de usuario.
   /// EN: Builds identity keys for linking user documents.
-  static Set<String> _identityKeys(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    final document = (data['document'] ?? data['documentNumber'] ?? '').toString().trim();
-    final email = (data['email'] ?? data['correo'] ?? '').toString().trim().toLowerCase();
+  static Set<String> _identityKeys(RefereeDirectoryProfile profile) {
+    final data = profile.data;
+    final document = (data['document'] ?? data['documentNumber'] ?? '')
+        .toString()
+        .trim();
+    final email = (data['email'] ?? data['correo'] ?? '')
+        .toString()
+        .trim()
+        .toLowerCase();
     final uid = (data['uid'] ?? '').toString().trim();
     return {
-      'id:${doc.id}',
+      'id:${profile.id}',
       if (uid.isNotEmpty) 'id:$uid',
       if (document.isNotEmpty) 'document:$document',
       if (email.isNotEmpty) 'email:$email',
     };
   }
 
+  static bool _isRefereeProfile(Map<String, dynamic> data) {
+    if (data['leagueReferee'] == true) return true;
+    final roles = <String>{
+      if (data['roles'] is List)
+        ...(data['roles'] as List).map(
+          (role) => role.toString().trim().toLowerCase(),
+        ),
+      if (data['rol'] != null) data['rol'].toString().trim().toLowerCase(),
+    };
+    return roles.any(
+      (role) => role == 'arbitro' || role == 'árbitro' || role == 'referee',
+    );
+  }
+
   /// La cuenta de login la crea el flujo de autenticación con `createdAt`;
   /// el registro manual de árbitros no lo escribe.
   /// EN: Prefers the login account, which has `createdAt`, over manual entries.
   static int _preferAuthAccount(
-    QueryDocumentSnapshot<Map<String, dynamic>> a,
-    QueryDocumentSnapshot<Map<String, dynamic>> b,
+    RefereeDirectoryProfile a,
+    RefereeDirectoryProfile b,
   ) {
-    final aAuth = a.data()['createdAt'] != null ? 1 : 0;
-    final bAuth = b.data()['createdAt'] != null ? 1 : 0;
+    final aAuth = a.data['createdAt'] != null ? 1 : 0;
+    final bAuth = b.data['createdAt'] != null ? 1 : 0;
     if (aAuth != bAuth) return bAuth - aAuth;
-    final byCompleteness = _completeness(b.data()) - _completeness(a.data());
+    final byCompleteness = _completeness(b.data) - _completeness(a.data);
     if (byCompleteness != 0) return byCompleteness;
     return a.id.compareTo(b.id);
   }
 
   /// ES: Cuenta cuántos campos útiles contiene el perfil.
   /// EN: Counts how many useful fields the profile contains.
-  static int _completeness(Map<String, dynamic> data) => [
-        data['displayName'], data['document'], data['documentNumber'], data['email'],
-        data['phone'], data['accreditation'], data['category'],
-      ].where((value) => value != null && value.toString().trim().isNotEmpty).length;
+  static int _completeness(Map<String, dynamic> data) =>
+      [
+            data['displayName'],
+            data['document'],
+            data['documentNumber'],
+            data['email'],
+            data['phone'],
+            data['accreditation'],
+            data['category'],
+          ]
+          .where((value) => value != null && value.toString().trim().isNotEmpty)
+          .length;
 
   /// ES: Devuelve el primer valor de texto que no esté vacío.
   /// EN: Returns the first non-empty text value.

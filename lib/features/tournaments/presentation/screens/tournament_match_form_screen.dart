@@ -349,11 +349,16 @@ class _TournamentMatchFormScreenState extends State<TournamentMatchFormScreen> {
         .snapshots();
     final referees = FirebaseFirestore.instance
         .collection('users')
-        .where(
-          'roles',
-          arrayContainsAny: const ['arbitro', 'árbitro', 'referee'],
-        )
-        .snapshots();
+        .snapshots()
+        .asyncMap((userSnapshot) async {
+          final profileSnapshot = await FirebaseFirestore.instance
+              .collection('profile_directory')
+              .get();
+          return RefereeDirectory.fromDocs([
+            ...userSnapshot.docs,
+            ...profileSnapshot.docs,
+          ]);
+        });
 
     return Scaffold(
       appBar: AppBar(
@@ -363,9 +368,18 @@ class _TournamentMatchFormScreenState extends State<TournamentMatchFormScreen> {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: teams,
         builder: (context, teamSnapshot) {
-          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          return StreamBuilder<RefereeDirectory>(
             stream: referees,
             builder: (context, refereeSnapshot) {
+              if (refereeSnapshot.hasError) {
+                return const Center(
+                  child: Text('No se pudieron cargar las cuentas de árbitros.'),
+                );
+              }
+              if (!refereeSnapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+
               _teamOptions = (teamSnapshot.data?.docs ?? const []).map((doc) {
                 final data = doc.data();
                 return <String, dynamic>{
@@ -391,9 +405,7 @@ class _TournamentMatchFormScreenState extends State<TournamentMatchFormScreen> {
                     ),
                   )
                   .toList();
-              _refereeDirectory = RefereeDirectory.fromDocs(
-                refereeSnapshot.data?.docs ?? const [],
-              );
+              _refereeDirectory = refereeSnapshot.data!;
               _refereeOne =
                   _refereeDirectory.canonicalId(_refereeOne) ?? _refereeOne;
               _refereeTwo =
