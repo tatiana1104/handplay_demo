@@ -24,7 +24,12 @@ class TournamentPhaseService {
 
   final FirebaseFirestore _firestore;
 
-  Future<void> assignPhaseOne(Tournament tournament) async {
+  /// ES: Genera la fase regular aleatoriamente y permite reemplazar el calendario existente.
+  /// EN: Randomly generates the regular phase and optionally replaces its current schedule.
+  Future<void> assignPhaseOne(
+    Tournament tournament, {
+    bool replaceExisting = false,
+  }) async {
     final tournamentRef = _firestore
         .collection('tournaments')
         .doc(tournament.id);
@@ -33,19 +38,13 @@ class TournamentPhaseService {
     final generationId =
         'phase1_${DateTime.now().microsecondsSinceEpoch}_${Random.secure().nextInt(1 << 32)}';
 
-    await _claimGeneration(tournamentRef, generationId);
+    final previousGenerationId = await _claimGeneration(
+      tournamentRef,
+      generationId,
+      replaceExisting: replaceExisting,
+    );
+    var replacementStarted = false;
     try {
-      final existing = await matches
-          .where('phase', isEqualTo: 1)
-          .limit(1)
-          .get();
-      if (existing.docs.isNotEmpty) {
-        throw StateError(
-          'La fase 1 ya tiene partidos. No se regeneró para conservar fechas, '
-          'sedes, árbitros y resultados existentes.',
-        );
-      }
-
       final snapshot = await registrations
           .where('status', isEqualTo: 'approved')
           .get();
@@ -59,13 +58,39 @@ class TournamentPhaseService {
       final groupCount = tournament.format == 'por_grupos'
           ? max(2, min(tournament.groupCount, teams.length))
           : 1;
-      if (tournament.format == 'por_grupos' &&
-          teams.length < groupCount * 2) {
+      if (tournament.format == 'por_grupos' && teams.length < groupCount * 2) {
         throw StateError(
           'Se necesitan al menos ${groupCount * 2} equipos aprobados para '
           'formar $groupCount grupos de dos o más equipos.',
         );
       }
+
+      if (replaceExisting) {
+        final existingMatches = await matches.get();
+        if (existingMatches.docs.any(
+          (match) => (_phaseNumber(match.data()['phase']) ?? 1) > 1,
+        )) {
+          throw StateError(
+            'No se puede rehacer la fase regular después de generar '
+            'semifinales o finales.',
+          );
+        }
+        replacementStarted = true;
+        await _deletePhaseOneMatches(existingMatches.docs);
+        await _clearPhaseOneAssignments(registrations);
+      } else {
+        final existing = await matches
+            .where('phase', isEqualTo: 1)
+            .limit(1)
+            .get();
+        if (existing.docs.isNotEmpty) {
+          throw StateError(
+            'La fase 1 ya tiene partidos. No se regeneró para conservar fechas, '
+            'sedes, árbitros y resultados existentes.',
+          );
+        }
+      }
+
       final groups = List.generate(
         groupCount,
         (_) => <DocumentSnapshot<Map<String, dynamic>>>[],
@@ -136,6 +161,8 @@ class TournamentPhaseService {
       await tournamentRef.update({
         'currentPhase': 1,
         'phaseOneGeneratedAt': FieldValue.serverTimestamp(),
+        'phaseOneGenerationStartedAt': FieldValue.delete(),
+        'phaseOneRegenerationInProgress': FieldValue.delete(),
       });
     } catch (error, stackTrace) {
       try {
@@ -144,6 +171,8 @@ class TournamentPhaseService {
           registrations,
           matches,
           generationId,
+          previousGenerationId: previousGenerationId,
+          clearGeneratedAt: replacementStarted,
         );
       } on Object catch (rollbackError) {
         throw StateError(
@@ -228,7 +257,9 @@ class TournamentPhaseService {
       final current = await transaction.get(tournamentRef);
       if (!current.exists ||
           (_phaseNumber(current.data()?['currentPhase']) ?? 1) != 1) {
-        throw StateError('La fase del torneo cambió; vuelve a cargar la pantalla.');
+        throw StateError(
+          'La fase del torneo cambió; vuelve a cargar la pantalla.',
+        );
       }
       for (final match in phaseOneMatches) {
         final fresh = await transaction.get(match.reference);
@@ -289,10 +320,11 @@ class TournamentPhaseService {
     DocumentReference<Map<String, dynamic>> tournamentRef,
   ) async {
     final matches = tournamentRef.collection('matches');
-    final semifinals = (await matches.where('phase', isEqualTo: 2).get()).docs
-        .where((doc) => doc.data()['stage'] == 'semifinal')
-        .toList()
-      ..sort((a, b) => a.id.compareTo(b.id));
+    final semifinals =
+        (await matches.where('phase', isEqualTo: 2).get()).docs
+            .where((doc) => doc.data()['stage'] == 'semifinal')
+            .toList()
+          ..sort((a, b) => a.id.compareTo(b.id));
     if (semifinals.length != 2) {
       throw StateError('No se encontraron las dos semifinales del torneo.');
     }
@@ -324,7 +356,9 @@ class TournamentPhaseService {
       final current = await transaction.get(tournamentRef);
       if (!current.exists ||
           _phaseNumber(current.data()?['currentPhase']) != 2) {
-        throw StateError('La fase del torneo cambió; vuelve a cargar la pantalla.');
+        throw StateError(
+          'La fase del torneo cambió; vuelve a cargar la pantalla.',
+        );
       }
       final freshResults = <(String, String)>[];
       for (final semifinal in semifinals) {
@@ -432,13 +466,14 @@ class TournamentPhaseService {
 
   bool _isApprovedCompletedMatch(Map<String, dynamic> data) {
     final status = data['status']?.toString().trim().toLowerCase();
-    final lineup = (data['lineupStatus'] ??
-            data['rosterStatus'] ??
-            data['planillaStatus'] ??
-            data['lineup_status'])
-        ?.toString()
-        .trim()
-        .toLowerCase();
+    final lineup =
+        (data['lineupStatus'] ??
+                data['rosterStatus'] ??
+                data['planillaStatus'] ??
+                data['lineup_status'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
     return const {
           'finished',
           'finished_match',
@@ -472,12 +507,10 @@ class TournamentPhaseService {
   }
 
   (String, String)? _resolveKnockoutMatch(Map<String, dynamic> data) {
-    final homeId = data['homeTeamId']?.toString() ??
-        data['homeTeam']?.toString() ??
-        '';
-    final awayId = data['awayTeamId']?.toString() ??
-        data['awayTeam']?.toString() ??
-        '';
+    final homeId =
+        data['homeTeamId']?.toString() ?? data['homeTeam']?.toString() ?? '';
+    final awayId =
+        data['awayTeamId']?.toString() ?? data['awayTeam']?.toString() ?? '';
     final homeScore = _score(data['finalHomeScore'] ?? data['homeScore']);
     final awayScore = _score(data['finalAwayScore'] ?? data['awayScore']);
     if (homeScore > awayScore) return (homeId, awayId);
@@ -493,12 +526,10 @@ class TournamentPhaseService {
   }
 
   StandingEntry _standingFor(Map<String, dynamic> match, String teamId) {
-    final home = match['homeTeamId']?.toString() ??
-        match['homeTeam']?.toString() ??
-        '';
-    final away = match['awayTeamId']?.toString() ??
-        match['awayTeam']?.toString() ??
-        '';
+    final home =
+        match['homeTeamId']?.toString() ?? match['homeTeam']?.toString() ?? '';
+    final away =
+        match['awayTeamId']?.toString() ?? match['awayTeam']?.toString() ?? '';
     final isHome = teamId == home;
     final name = isHome
         ? match['homeTeamName']?.toString() ?? home
@@ -526,25 +557,34 @@ class TournamentPhaseService {
     return int.tryParse(value?.toString() ?? '') ?? 0;
   }
 
-  Future<void> _claimGeneration(
+  Future<String?> _claimGeneration(
     DocumentReference<Map<String, dynamic>> tournamentRef,
-    String generationId,
-  ) async {
-    await _firestore.runTransaction((transaction) async {
+    String generationId, {
+    bool replaceExisting = false,
+  }) {
+    return _firestore.runTransaction((transaction) async {
       final snapshot = await transaction.get(tournamentRef);
       final data = snapshot.data();
       if (!snapshot.exists || data == null) {
         throw StateError('No se encontró el torneo.');
       }
-      if (data['phaseOneGeneratedAt'] != null) {
+      if (data['phaseOneGeneratedAt'] != null && !replaceExisting) {
         throw StateError(
           'La fase 1 ya fue generada. Edite los partidos existentes o contacte '
           'con administración si necesita corregirla.',
         );
       }
+      if ((_phaseNumber(data['currentPhase']) ?? 1) != 1) {
+        throw StateError(
+          'Solo se puede rehacer el calendario antes de avanzar a eliminatorias.',
+        );
+      }
+      if (data['phaseOneRegenerationInProgress'] == true) {
+        throw StateError('Ya hay una regeneración del calendario en proceso.');
+      }
       final activeGeneration = data['phaseOneGenerationId'];
       final startedAt = data['phaseOneGenerationStartedAt'];
-      if (activeGeneration != null) {
+      if (data['phaseOneGeneratedAt'] == null && activeGeneration != null) {
         final isStale =
             startedAt is Timestamp &&
             DateTime.now().difference(startedAt.toDate()) >
@@ -556,16 +596,59 @@ class TournamentPhaseService {
       transaction.update(tournamentRef, {
         'phaseOneGenerationId': generationId,
         'phaseOneGenerationStartedAt': FieldValue.serverTimestamp(),
+        if (replaceExisting) 'phaseOneRegenerationInProgress': true,
       });
+      return activeGeneration?.toString();
     });
+  }
+
+  /// ES: Elimina solo partidos de la fase regular en lotes seguros para Firestore.
+  /// EN: Deletes only regular-phase matches in Firestore-safe batches.
+  Future<void> _deletePhaseOneMatches(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
+  ) async {
+    final phaseOne = documents
+        .where((match) => (_phaseNumber(match.data()['phase']) ?? 1) == 1)
+        .toList();
+    for (var start = 0; start < phaseOne.length; start += 450) {
+      final batch = _firestore.batch();
+      final end = min(start + 450, phaseOne.length);
+      for (final match in phaseOne.sublist(start, end)) {
+        batch.delete(match.reference);
+      }
+      await batch.commit();
+    }
+  }
+
+  /// ES: Quita grupos y posiciones anteriores antes de asignar el nuevo sorteo.
+  /// EN: Clears old groups and positions before assigning the new draw.
+  Future<void> _clearPhaseOneAssignments(
+    CollectionReference<Map<String, dynamic>> registrations,
+  ) async {
+    final teams = await registrations.get();
+    for (var start = 0; start < teams.docs.length; start += 450) {
+      final batch = _firestore.batch();
+      final end = min(start + 450, teams.docs.length);
+      for (final team in teams.docs.sublist(start, end)) {
+        batch.update(team.reference, {
+          'phaseOneGroup': FieldValue.delete(),
+          'phaseOnePosition': FieldValue.delete(),
+          'phaseOneAssignedAt': FieldValue.delete(),
+          'phaseOneGenerationId': FieldValue.delete(),
+        });
+      }
+      await batch.commit();
+    }
   }
 
   Future<void> _rollbackGeneration(
     DocumentReference<Map<String, dynamic>> tournamentRef,
     CollectionReference<Map<String, dynamic>> registrations,
     CollectionReference<Map<String, dynamic>> matches,
-    String generationId,
-  ) async {
+    String generationId, {
+    String? previousGenerationId,
+    bool clearGeneratedAt = false,
+  }) async {
     await _deleteGeneratedMatches(matches, generationId);
     final assignedTeams = await registrations
         .where('phaseOneGenerationId', isEqualTo: generationId)
@@ -587,8 +670,13 @@ class TournamentPhaseService {
       final current = await transaction.get(tournamentRef);
       if (current.data()?['phaseOneGenerationId'] == generationId) {
         transaction.update(tournamentRef, {
-          'phaseOneGenerationId': FieldValue.delete(),
+          if (previousGenerationId == null)
+            'phaseOneGenerationId': FieldValue.delete()
+          else
+            'phaseOneGenerationId': previousGenerationId,
           'phaseOneGenerationStartedAt': FieldValue.delete(),
+          'phaseOneRegenerationInProgress': FieldValue.delete(),
+          if (clearGeneratedAt) 'phaseOneGeneratedAt': FieldValue.delete(),
         });
       }
     });

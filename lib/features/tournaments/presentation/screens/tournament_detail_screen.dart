@@ -338,9 +338,12 @@ Color _tournamentStatusColor(String? status) {
   if (value == 'active' ||
       value == 'playing' ||
       value == 'jugando' ||
-      value == 'en_curso')
+      value == 'en_curso') {
     return Colors.green.shade700;
-  if (value == 'finished' || value == 'finalizado') return Colors.blueGrey;
+  }
+  if (value == 'finished' || value == 'finalizado') {
+    return Colors.blueGrey;
+  }
   return Colors.amber.shade700;
 }
 
@@ -456,13 +459,15 @@ String _formatTournamentStatus(String status) {
       normalized == 'playing' ||
       normalized == 'jugando' ||
       normalized == 'en_curso' ||
-      normalized == 'en curso')
+      normalized == 'en curso') {
     return 'En curso';
+  }
   if (normalized == 'finished' ||
       normalized == 'finalized' ||
       normalized == 'finalizado' ||
-      normalized == 'finalizada')
+      normalized == 'finalizada') {
     return 'Finalizado';
+  }
   return 'Por iniciar';
 }
 
@@ -476,9 +481,9 @@ class _TournamentPhaseActions extends StatelessWidget {
   final bool registrationClosed;
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<
-    DocumentSnapshot<Map<String, dynamic>>
-  >(
+  Widget build(
+    BuildContext context,
+  ) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
     stream: FirebaseFirestore.instance
         .collection('tournaments')
         .doc(tournament.id)
@@ -487,6 +492,8 @@ class _TournamentPhaseActions extends StatelessWidget {
       final data = snapshot.data?.data() ?? const <String, dynamic>{};
       final phase = _safeInt(data['currentPhase'], fallback: 1);
       final phaseOneGenerated = data['phaseOneGeneratedAt'] != null;
+      final regenerationInProgress =
+          data['phaseOneRegenerationInProgress'] == true;
       final actionLabel = switch (phase) {
         1 when phaseOneGenerated => 'Cerrar fase regular y generar semifinales',
         2 => 'Cerrar semifinales y generar final',
@@ -525,6 +532,20 @@ class _TournamentPhaseActions extends StatelessWidget {
               icon: const Icon(Icons.arrow_forward),
               label: Text(actionLabel),
             ),
+          if (registrationClosed && phaseOneGenerated && phase == 1) ...[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: snapshot.hasData && !regenerationInProgress
+                  ? () => _confirmAndRegenerate(context, data)
+                  : null,
+              icon: const Icon(Icons.shuffle),
+              label: Text(
+                regenerationInProgress
+                    ? 'Regenerando calendario...'
+                    : 'Regenerar calendario aleatoriamente',
+              ),
+            ),
+          ],
           if (actionLabel != null)
             const Padding(
               padding: EdgeInsets.only(top: 6),
@@ -537,6 +558,56 @@ class _TournamentPhaseActions extends StatelessWidget {
       );
     },
   );
+
+  /// ES: Confirma y reemplaza la fase regular con un sorteo de equipos aprobados.
+  /// EN: Confirms and replaces the regular phase with a random draw of approved teams.
+  Future<void> _confirmAndRegenerate(
+    BuildContext context,
+    Map<String, dynamic> tournamentData,
+  ) async {
+    if (tournamentData['phaseOneRegenerationInProgress'] == true) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Regenerar todo el calendario'),
+        content: const Text(
+          'Se sortearán nuevamente los equipos aprobados y se eliminarán '
+          'todos los partidos de la fase regular actual, incluidos sus fechas, '
+          'sedes, árbitros y resultados. Esta acción no se puede deshacer. '
+          '¿Deseas continuar?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Eliminar y regenerar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await TournamentPhaseService().assignPhaseOne(
+        tournament,
+        replaceExisting: true,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Calendario regenerado con los equipos aprobados.'),
+        ),
+      );
+    } catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo regenerar el calendario: $error')),
+      );
+    }
+  }
 
   Future<void> _generatePhaseOne(BuildContext context) async {
     try {
@@ -554,9 +625,7 @@ class _TournamentPhaseActions extends StatelessWidget {
   }
 
   Future<void> _confirmAndAdvance(BuildContext context, int phase) async {
-    final title = phase == 1
-        ? 'Cerrar fase regular'
-        : 'Cerrar semifinales';
+    final title = phase == 1 ? 'Cerrar fase regular' : 'Cerrar semifinales';
     final description = phase == 1
         ? 'Se tomará la tabla final de la fase regular. Avanzarán los cuatro primeros: 1.º vs. 4.º y 2.º vs. 3.º.'
         : 'Se usarán los ganadores de las semifinales para la final y los demás equipos jugarán por el tercer puesto.';

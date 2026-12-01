@@ -58,7 +58,7 @@ class TournamentMatchCard extends StatelessWidget {
       child: Column(
         children: [
           InkWell(
-            onTap: () => context.go(
+            onTap: () => context.push(
               RouteNames.liveMatch,
               extra: {
                 ...match,
