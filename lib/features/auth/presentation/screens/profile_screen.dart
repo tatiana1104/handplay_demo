@@ -114,6 +114,13 @@ class ProfileScreen extends StatelessWidget {
         final hasPlayerRole =
             normalizedRoles.contains('jugador') ||
             normalizedRoles.contains('player');
+        final hasCoachRole =
+            normalizedRoles.contains('entrenador') ||
+            normalizedRoles.contains('coach');
+        final hasRefereeRole =
+            normalizedRoles.contains('arbitro') ||
+            normalizedRoles.contains('árbitro') ||
+            normalizedRoles.contains('referee');
         final isPublicProfile =
             normalizedRoles.contains('publico') ||
             normalizedRoles.contains('public') ||
@@ -252,51 +259,37 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              if (hasRole('entrenador'))
-                _roleButton(
-                  context,
-                  'Entrenador',
-                  Icons.sports_outlined,
-                  () =>
-                      _showRoleSheet(context, 'Ficha de entrenador', profile, [
-                        'coachName',
-                        'coachDocument',
-                        'coachEmail',
-                        'phone',
-                        'clubName',
-                        'teamName',
-                        'category',
-                      ], registrationsField: 'coachRegistrations'),
+              if (hasCoachRole)
+                ProfileInformationSection(
+                  title: 'Ficha de entrenador',
+                  items: _roleItems(profile, [
+                    'coachName',
+                    'coachDocument',
+                    'coachEmail',
+                    'phone',
+                    'clubName',
+                    'teamName',
+                    'category',
+                  ], registrationsField: 'coachRegistrations'),
                 ),
-              if (hasRole('arbitro') ||
-                  hasRole('árbitro') ||
-                  hasRole('referee'))
-                _roleButton(
-                  context,
-                  'Árbitro',
-                  Icons.sports_handball_outlined,
-                  () => _showRoleSheet(
-                    context,
-                    'Ficha de árbitro',
-                    refereeProfile,
-                    [
-                      'document',
-                      'accreditation',
-                      'category',
-                      'certifications',
-                      'experience',
-                      'specialty',
-                      'phone',
-                      'email',
-                    ],
-                  ),
+              if (hasRefereeRole)
+                ProfileInformationSection(
+                  title: 'Ficha de árbitro',
+                  items: _roleItems(refereeProfile, [
+                    'document',
+                    'accreditation',
+                    'category',
+                    'certifications',
+                    'experience',
+                    'specialty',
+                    'phone',
+                    'email',
+                  ]),
                 ),
-              if (hasRole('jugador') || hasRole('player'))
-                _roleButton(
-                  context,
-                  'Jugador',
-                  Icons.person_outline,
-                  () => _showRoleSheet(context, 'Ficha de jugador', profile, [
+              if (hasPlayerRole)
+                ProfileInformationSection(
+                  title: 'Ficha de jugador',
+                  items: _roleItems(profile, [
                     'shirtNumber',
                     'position',
                     'teamName',
@@ -321,58 +314,21 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  /// ES: Crea un botón para abrir la ficha de un rol específico.
-  /// EN: Builds a button that opens a role-specific profile sheet.
-  Widget _roleButton(
-    BuildContext context,
-    String label,
-    IconData icon,
-    VoidCallback onPressed,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-      ),
-    );
-  }
-
-  /// ES: Muestra los detalles del rol en una hoja inferior modal.
-  /// EN: Shows the selected role's details in a modal bottom sheet.
-  void _showRoleSheet(
-    BuildContext context,
-    String title,
+  List<ProfileInformationItem> _roleItems(
     Map<String, dynamic> profile,
     List<String> fields, {
     String? registrationsField,
-  }) {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-          shrinkWrap: true,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            for (final field in fields)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_fieldLabel(field)),
-                subtitle: Text(_fieldValue(profile[field])),
-              ),
-            if (registrationsField != null)
-              ..._registrationTiles(profile, registrationsField),
-          ],
-        ),
+  }) => [
+    for (final field in fields)
+      ProfileInformationItem(
+        label: _fieldLabel(field),
+        value: _fieldValue(profile[field]),
       ),
-    );
-  }
+    if (registrationsField != null)
+      ..._registrationItems(profile, registrationsField),
+  ];
 
-  List<Widget> _registrationTiles(
+  List<ProfileInformationItem> _registrationItems(
     Map<String, dynamic> profile,
     String registrationsField,
   ) {
@@ -393,27 +349,20 @@ class ProfileScreen extends StatelessWidget {
             final secondName = second.value['tournamentName']?.toString() ?? '';
             return firstName.compareTo(secondName);
           });
-    if (registrations.isEmpty) return const [];
-
     return [
-      const Divider(height: 28),
-      const Text(
-        'Inscripciones verificadas por la liga',
-        style: TextStyle(fontWeight: FontWeight.w600),
-      ),
-      const SizedBox(height: 8),
       for (final registration in registrations)
-        Card(
-          child: ListTile(
-            title: Text(
-              registration.value['teamName']?.toString().trim().isNotEmpty ==
-                      true
-                  ? registration.value['teamName'].toString()
-                  : 'Equipo',
-            ),
-            subtitle: Text(
+        ProfileInformationItem(
+          label:
+              registration.value['tournamentName']
+                      ?.toString()
+                      .trim()
+                      .isNotEmpty ==
+                  true
+              ? registration.value['tournamentName'].toString()
+              : 'Inscripción ${registration.key}',
+          value:
               [
-                    registration.value['tournamentName'],
+                    registration.value['teamName'],
                     registration.value['name'],
                     registration.value['clubName'],
                     registration.value['category'],
@@ -426,8 +375,6 @@ class ProfileScreen extends StatelessWidget {
                   .map((item) => item?.toString().trim() ?? '')
                   .where((item) => item.isNotEmpty)
                   .join(' · '),
-            ),
-          ),
         ),
     ];
   }
