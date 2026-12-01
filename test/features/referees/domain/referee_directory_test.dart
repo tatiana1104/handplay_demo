@@ -46,4 +46,55 @@ void main() {
     expect(directory.options.single.accountIds, contains('julieth-uid'));
     expect(directory.canonicalId('league-referee-profile'), 'julieth-uid');
   });
+
+  test('does not link referee profiles by email alone', () {
+    final directory = RefereeDirectory.fromProfiles([
+      (
+        id: 'account-one',
+        isUserAccount: true,
+        data: {
+          'document': '111',
+          'email': 'shared@example.com',
+          'roles': ['arbitro'],
+        },
+      ),
+      (
+        id: 'league-profile-two',
+        isUserAccount: false,
+        data: {
+          'document': '222',
+          'email': 'shared@example.com',
+          'leagueReferee': true,
+        },
+      ),
+    ]);
+
+    expect(directory.options, hasLength(2));
+    expect(
+      directory.find('account-one')?.aliasIds,
+      isNot(contains('league-profile-two')),
+    );
+  });
+
+  test('does not link referee profiles by UID when documents differ', () {
+    final directory = RefereeDirectory.fromProfiles([
+      (
+        id: 'account-one',
+        isUserAccount: true,
+        data: {
+          'uid': 'shared-uid',
+          'document': '111',
+          'roles': ['arbitro'],
+        },
+      ),
+      (
+        id: 'league-profile-two',
+        isUserAccount: false,
+        data: {'uid': 'shared-uid', 'document': '222', 'leagueReferee': true},
+      ),
+    ]);
+
+    expect(directory.options, hasLength(2));
+    expect(directory.find('shared-uid'), isNull);
+  });
 }

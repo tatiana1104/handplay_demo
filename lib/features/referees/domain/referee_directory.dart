@@ -129,10 +129,14 @@ class RefereeDirectory {
   /// EN: Finds a referee by canonical ID or any of its aliases.
   RefereeOption? find(String? id) {
     if (id == null || id.isEmpty) return null;
+    RefereeOption? match;
     for (final option in options) {
-      if (option.id == id || option.aliasIds.contains(id)) return option;
+      if (option.id == id || option.aliasIds.contains(id)) {
+        if (match != null) return null;
+        match = option;
+      }
     }
-    return null;
+    return match;
   }
 
   /// Devuelve el id canónico que se muestra en el desplegable.
@@ -144,10 +148,6 @@ class RefereeDirectory {
   static Set<String> _identityKeys(RefereeDirectoryProfile profile) {
     final data = profile.data;
     return {
-      'id:${profile.id}',
-      for (final field in ['uid', 'userId'])
-        if (data[field]?.toString().trim().isNotEmpty == true)
-          'id:${data[field].toString().trim()}',
       for (final field in [
         'document',
         'documentNumber',
@@ -156,9 +156,6 @@ class RefereeDirectory {
       ])
         if (data[field]?.toString().trim().isNotEmpty == true)
           'document:${data[field].toString().trim()}',
-      for (final field in ['email', 'correo'])
-        if (data[field]?.toString().trim().isNotEmpty == true)
-          'email:${data[field].toString().trim().toLowerCase()}',
     };
   }
 
