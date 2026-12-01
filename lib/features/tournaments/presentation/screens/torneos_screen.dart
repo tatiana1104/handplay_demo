@@ -50,10 +50,17 @@ class TorneosScreen extends StatelessWidget {
                 Text('Mis torneos'),
               ],
             ),
-            actions: [
-              if (user != null) _CreateTournamentAction(userId: user.uid),
-            ],
           ),
+          floatingActionButton: isAdmin && user != null
+              ? FloatingActionButton.extended(
+                  onPressed: () => context.push(
+                    RouteNames.createTournament,
+                    extra: user.uid,
+                  ),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Nuevo torneo'),
+                )
+              : null,
           bottomNavigationBar: AppBottomNavigationBar(
             selectedIndex: 0,
             isAuthenticated: user != null,
@@ -63,42 +70,6 @@ class TorneosScreen extends StatelessWidget {
             isAdmin: isAdmin,
             adminId: user?.uid,
             coachEmail: user?.email,
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// ES: Muestra el acceso para crear torneos solo a administradores.
-/// EN: Shows the tournament creation action only to administrators.
-class _CreateTournamentAction extends StatelessWidget {
-  /// ES: Crea la acción de alta asociada al usuario actual.
-  /// EN: Creates the add action for the current user.
-  const _CreateTournamentAction({required this.userId});
-
-  final String userId;
-
-  /// ES: Comprueba permisos y muestra el botón de creación.
-  /// EN: Checks permissions and renders the create button.
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<IdTokenResult>(
-      future: FirebaseAuth.instance.currentUser?.getIdTokenResult(),
-      builder: (context, snapshot) {
-        if (!hasTournamentAdminRole(claims: snapshot.data?.claims))
-          return const SizedBox.shrink();
-        return Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton.icon(
-                onPressed: () => context.push('/torneos/nuevo', extra: userId),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Nuevo torneo'),
-              ),
-            ],
           ),
         );
       },
@@ -168,7 +139,7 @@ class _PublicTournamentListState extends State<_PublicTournamentList> {
               child: visibleTournaments.isEmpty
                   ? const _EmptyFilteredTournaments()
                   : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 96),
                       itemCount: visibleTournaments.length,
                       separatorBuilder: (_, __) => const SizedBox(height: 10),
                       itemBuilder: (context, index) => _TournamentCard(
