@@ -10,6 +10,7 @@ import '../../../../core/routing/route_names.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_state.dart';
 import '../../data/tournament_repository.dart';
+import '../../domain/tournament_constants.dart';
 import '../../domain/models/tournament_models.dart';
 import '../../domain/tournament_permissions.dart';
 import 'create_tournament_screen.dart';
@@ -435,14 +436,31 @@ class _TournamentCard extends StatelessWidget {
         : isPlaying
         ? 'jugando'
         : 'por iniciar';
-    final progress = isFinished
-        ? 1.0
-        : isPlaying
-        ? .45
-        : .05;
+    String formatDate(DateTime date) =>
+        '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
     final dateLabel = tournament.startDate == null
-        ? 'Fecha de inicio pendiente'
-        : '${isFinished ? 'Finalizó' : 'Inicia'}: ${tournament.startDate!.day.toString().padLeft(2, '0')}/${tournament.startDate!.month.toString().padLeft(2, '0')}/${tournament.startDate!.year}';
+        ? 'Fechas por definir'
+        : tournament.endDate == null
+        ? formatDate(tournament.startDate!)
+        : '${formatDate(tournament.startDate!)} - ${formatDate(tournament.endDate!)}';
+    final categoryLabels = tournament.categories
+        .map((category) => category.split('|').map(titleCase).join(' · '))
+        .toList();
+    final formatLabel = tournament.format.isEmpty
+        ? 'Formato por definir'
+        : titleCase(tournament.format);
+    final teamLimitLabel = tournament.teamLimit > 0
+        ? 'Máximo ${tournament.teamLimit} equipos'
+        : 'Sin límite de equipos';
+    final registrationLabel = tournament.publicRegistration
+        ? 'Pública'
+        : 'Privada';
+    final registrationDetails = tournament.registrationDeadline == null
+        ? 'Inscripción $registrationLabel'
+        : 'Inscripción $registrationLabel · límite ${formatDate(tournament.registrationDeadline!)}';
+    final groupDetails = tournament.advancingPositions.isEmpty
+        ? '${tournament.groupCount} grupos'
+        : '${tournament.groupCount} grupos · avanzan ${tournament.advancingPositions.join(', ')}';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -473,13 +491,51 @@ class _TournamentCard extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                '${tournament.format} · ${tournament.teamLimit} equipos',
+                '$formatLabel · $teamLimitLabel',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: progress),
               const SizedBox(height: 8),
-              Text(dateLabel, style: Theme.of(context).textTheme.bodySmall),
+              if (categoryLabels.isEmpty)
+                Text(
+                  'Categorías por definir',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 0,
+                  children: categoryLabels
+                      .map(
+                        (category) => Chip(
+                          label: Text(category),
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          padding: EdgeInsets.zero,
+                        ),
+                      )
+                      .toList(),
+                ),
+              const SizedBox(height: 6),
+              _TournamentInfoLine(
+                icon: Icons.calendar_month_outlined,
+                text: 'Fechas: $dateLabel',
+              ),
+              _TournamentInfoLine(
+                icon: Icons.people_outline,
+                text:
+                    '${tournament.minPlayersPerTeam}-${tournament.maxPlayersPerTeam} jugadores por equipo',
+              ),
+              if (tournament.format == 'por_grupos' &&
+                  tournament.groupCount > 0)
+                _TournamentInfoLine(
+                  icon: Icons.account_tree_outlined,
+                  text: groupDetails,
+                ),
+              _TournamentInfoLine(
+                icon: Icons.app_registration_outlined,
+                text: registrationDetails,
+              ),
               if (!isAdmin && registrationStream != null)
                 StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: registrationStream,
@@ -600,6 +656,28 @@ class _TournamentCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _TournamentInfoLine extends StatelessWidget {
+  const _TournamentInfoLine({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 5),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(icon, size: 16, color: Theme.of(context).colorScheme.secondary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ),
+      ],
+    ),
+  );
 }
 
 /// ES: Etiqueta visual para el estado actual del torneo.
