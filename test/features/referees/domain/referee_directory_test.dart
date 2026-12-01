@@ -7,6 +7,7 @@ void main() {
     final directory = RefereeDirectory.fromProfiles([
       (
         id: 'julieth-uid',
+        isUserAccount: true,
         data: {
           'uid': 'julieth-uid',
           'document': '',
@@ -18,6 +19,7 @@ void main() {
       ),
       (
         id: 'league-referee-profile',
+        isUserAccount: false,
         data: {
           'document': '12345',
           'displayName': 'Julieth Cano',
@@ -27,6 +29,7 @@ void main() {
       ),
       (
         id: 'player-uid',
+        isUserAccount: true,
         data: {
           'document': '67890',
           'roles': ['jugador'],
@@ -40,6 +43,7 @@ void main() {
       directory.options.single.aliasIds,
       containsAll(['julieth-uid', 'league-referee-profile']),
     );
+    expect(directory.options.single.accountIds, contains('julieth-uid'));
     expect(directory.canonicalId('league-referee-profile'), 'julieth-uid');
   });
 }

@@ -1,6 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-typedef RefereeDirectoryProfile = ({String id, Map<String, dynamic> data});
+typedef RefereeDirectoryProfile = ({
+  String id,
+  Map<String, dynamic> data,
+  bool isUserAccount,
+});
 
 /// Un árbitro único, aunque exista en varios documentos de `users`
 /// (p. ej. la cuenta de login y el registro creado desde el panel de árbitros).
@@ -10,6 +14,7 @@ class RefereeOption {
   final String name;
   final String? email;
   final Set<String> aliasIds;
+  final Set<String> accountIds;
 
   /// ES: Crea una opción de árbitro con sus IDs alias.
   /// EN: Creates a referee option with its alias IDs.
@@ -18,6 +23,7 @@ class RefereeOption {
     required this.name,
     required this.email,
     required this.aliasIds,
+    required this.accountIds,
   });
 }
 
@@ -33,7 +39,13 @@ class RefereeDirectory {
   factory RefereeDirectory.fromDocs(
     Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
   ) => RefereeDirectory.fromProfiles(
-    docs.map((doc) => (id: doc.id, data: doc.data())),
+    docs.map(
+      (doc) => (
+        id: doc.id,
+        data: doc.data(),
+        isUserAccount: doc.reference.parent.id == 'users',
+      ),
+    ),
   );
 
   factory RefereeDirectory.fromProfiles(
@@ -93,6 +105,14 @@ class RefereeDirectory {
                   for (final profile in group) profile.id,
                   for (final profile in group)
                     if ((profile.data['uid'] ?? '').toString().isNotEmpty)
+                      profile.data['uid'].toString(),
+                },
+                accountIds: {
+                  for (final profile in group)
+                    if (profile.isUserAccount) profile.id,
+                  for (final profile in group)
+                    if (profile.isUserAccount &&
+                        (profile.data['uid'] ?? '').toString().isNotEmpty)
                       profile.data['uid'].toString(),
                 },
               );

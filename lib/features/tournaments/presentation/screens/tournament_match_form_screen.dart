@@ -177,11 +177,28 @@ class _TournamentMatchFormScreenState extends State<TournamentMatchFormScreen> {
         if (widget.match == null) 'createdAt': FieldValue.serverTimestamp(),
       };
 
+      final assignedAccountIds = {
+        for (final id in [_refereeOne, _refereeTwo, _timekeeper, _scorer])
+          ...?_refereeDirectory.find(id)?.accountIds,
+      };
+      final batch = FirebaseFirestore.instance.batch();
+      final matchRef = widget.matchId == null
+          ? _matches.doc()
+          : _matches.doc(widget.matchId);
       if (widget.matchId == null) {
-        await _matches.add(matchData);
+        batch.set(matchRef, matchData);
       } else {
-        await _matches.doc(widget.matchId).update(matchData);
+        batch.update(matchRef, matchData);
       }
+      for (final accountId in assignedAccountIds) {
+        batch.update(
+          FirebaseFirestore.instance.collection('users').doc(accountId),
+          {
+            'roles': FieldValue.arrayUnion(['arbitro']),
+          },
+        );
+      }
+      await batch.commit();
 
       if (mounted) Navigator.of(context).pop();
     } on FirebaseException catch (error) {
