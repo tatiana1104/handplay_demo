@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../data/public_team_projection.dart';
+import '../../domain/models/tournament_models.dart';
+import 'team_registration_screen.dart';
 
 /// ES: Permite revisar y decidir sobre las inscripciones de un torneo.
 /// EN: Lets administrators review and decide tournament registrations.
@@ -48,7 +50,7 @@ class _PendingRegistrationsScreenState
     final currentSnapshot = await _registrations.doc(id).get();
     final current = currentSnapshot.data() ?? <String, dynamic>{};
     if (status == 'rejected') {
-      if (!mounted) return;
+      if (!context.mounted) return;
       final allRegistrations = await _registrations.get();
       final currentCreatedAt = current['createdAt'];
       final currentDate = currentCreatedAt is Timestamp
@@ -98,7 +100,7 @@ class _PendingRegistrationsScreenState
         return;
       }
     }
-    if (!mounted) return;
+    if (!context.mounted) return;
     final registrationRef = _registrations.doc(id);
     final batch = FirebaseFirestore.instance.batch();
     batch.update(registrationRef, {
@@ -552,6 +554,43 @@ class _PendingRegistrationsScreenState
     }
   }
 
+  /// ES: Abre la edición administrativa sin cambiar el estado de la inscripción.
+  /// EN: Opens administrative editing without changing the registration status.
+  Future<void> _editRegistration(
+    BuildContext context,
+    QueryDocumentSnapshot<Map<String, dynamic>> registration,
+  ) async {
+    try {
+      final tournamentDocument = await FirebaseFirestore.instance
+          .collection('tournaments')
+          .doc(widget.tournamentId)
+          .get();
+      if (!context.mounted) return;
+      if (!tournamentDocument.exists) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se encontró el torneo asociado.')),
+        );
+        return;
+      }
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => TeamRegistrationScreen(
+            tournament: Tournament.fromDocument(tournamentDocument),
+            initialRegistration: registration.data(),
+            registrationId: registration.id,
+            isAdminEdit: true,
+          ),
+        ),
+      );
+    } on FirebaseException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo abrir la edición (${error.code}).')),
+      );
+    }
+  }
+
   /// ES: Lee la fecha de creación y usa el inicio de época si falta.
   /// EN: Reads the creation date, defaulting to the Unix epoch when absent.
   DateTime _createdAt(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
@@ -794,18 +833,29 @@ class _PendingRegistrationsScreenState
                         ],
                         const SizedBox(height: 10),
                         Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => _RegistrationDetailScreen(
-                                  tournamentName: widget.tournamentName,
-                                  registration: data,
+                          alignment: Alignment.center,
+                          child: Wrap(
+                            spacing: 8,
+                            children: [
+                              TextButton.icon(
+                                onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => _RegistrationDetailScreen(
+                                      tournamentName: widget.tournamentName,
+                                      registration: data,
+                                    ),
+                                  ),
                                 ),
+                                icon: const Icon(Icons.article_outlined),
+                                label: const Text('Ver inscripción completa'),
                               ),
-                            ),
-                            icon: const Icon(Icons.article_outlined),
-                            label: const Text('Ver inscripción completa'),
+                              OutlinedButton.icon(
+                                onPressed: () =>
+                                    _editRegistration(context, doc),
+                                icon: const Icon(Icons.edit_outlined),
+                                label: const Text('Editar equipo'),
+                              ),
+                            ],
                           ),
                         ),
                         if (_selectedStatus == 'pending')

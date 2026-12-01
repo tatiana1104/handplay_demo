@@ -17,12 +17,14 @@ class TeamRegistrationScreen extends StatefulWidget {
     this.initialRegistration,
     this.registrationId,
     this.rejectionReason,
+    this.isAdminEdit = false,
     super.key,
   });
   final Tournament tournament;
   final Map<String, dynamic>? initialRegistration;
   final String? registrationId;
   final String? rejectionReason;
+  final bool isAdminEdit;
 
   /// ES: Crea el estado que administra la inscripción del equipo.
   /// EN: Creates the state that owns the team registration flow.
@@ -100,8 +102,9 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
       _phone,
       _coachEmail,
       _email,
-    ])
+    ]) {
       controller.dispose();
+    }
     super.dispose();
   }
 
@@ -184,6 +187,14 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   /// ES: Abre el formulario del jugador y lo agrega al equipo.
   /// EN: Opens the player form and adds its result to the team.
   Future<void> _addPlayer() async {
+    if (_players.length >= widget.tournament.maxPlayersPerTeam) {
+      _show(
+        'El equipo ya alcanzó el máximo de '
+        '${widget.tournament.maxPlayersPerTeam} jugadores.',
+      );
+      return;
+    }
+
     final result = await Navigator.of(context).push<Map<String, String>>(
       MaterialPageRoute(
         builder: (_) => PlayerRegistrationDialog(
@@ -219,12 +230,16 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
   /// ES: Valida y guarda la solicitud en Firestore, y comunica el resultado.
   /// EN: Validates and saves the request to Firestore, then reports the outcome.
   Future<void> _submit() async {
-    final existingStatus =
-        widget.initialRegistration?['status']?.toString().toLowerCase();
+    final existingStatus = widget.initialRegistration?['status']
+        ?.toString()
+        .toLowerCase();
     if (widget.registrationId != null &&
+        !widget.isAdminEdit &&
         existingStatus != 'pending' &&
         existingStatus != 'rejected') {
-      _show('Esta planilla ya no admite modificaciones desde la cuenta del club.');
+      _show(
+        'Esta planilla ya no admite modificaciones desde la cuenta del club.',
+      );
       return;
     }
     final deadline = widget.tournament.registrationDeadline;
@@ -241,10 +256,11 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
     final formIsValid = _formKey.currentState!.validate();
     final issues = <String>[];
 
-    if (!formIsValid)
+    if (!formIsValid) {
       issues.add(
         'Completa correctamente los campos obligatorios del formulario.',
       );
+    }
     if (_category == null) issues.add('Selecciona una categoría del torneo.');
     if (_players.length < minPlayers) {
       issues.add(
@@ -256,10 +272,12 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
         'El equipo tiene ${_players.length} jugadores, pero el máximo permitido es $maxPlayers.',
       );
     }
-    if (_coachDocument.text.trim().isEmpty)
+    if (_coachDocument.text.trim().isEmpty) {
       issues.add('El número de documento del entrenador es obligatorio.');
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-        .hasMatch(_coachEmail.text.trim())) {
+    }
+    if (!RegExp(
+      r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+    ).hasMatch(_coachEmail.text.trim())) {
       issues.add('El correo del entrenador es obligatorio y debe ser válido.');
     }
 
@@ -277,14 +295,16 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
               playerDocuments.where((item) => item == document).length > 1,
         )
         .toSet();
-    if (duplicateDocuments.isNotEmpty)
+    if (duplicateDocuments.isNotEmpty) {
       issues.add(
         'No puedes registrar dos jugadores con el mismo número de documento.',
       );
-    if (!_accepted)
+    }
+    if (!_accepted) {
       issues.add(
         'Debes aceptar el reglamento y confirmar que la información es correcta.',
       );
+    }
 
     if (issues.isNotEmpty) {
       await _showValidationWarning(issues);
@@ -297,6 +317,7 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
       final result = await TeamRegistrationService().submit(
         tournamentId: widget.tournament.id,
         registrationId: widget.registrationId,
+        isAdminEdit: widget.isAdminEdit,
         teamName: _team.text,
         clubs: _clubs,
         coachName: _coach.text,
@@ -311,7 +332,9 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
       if (mounted) {
         _show(
           widget.registrationId != null
-              ? 'Solicitud actualizada y enviada nuevamente para revisión.'
+              ? widget.isAdminEdit
+                    ? 'Información del equipo actualizada.'
+                    : 'Solicitud actualizada y enviada nuevamente para revisión.'
               : result.isCoachAccount
               ? 'Solicitud enviada y equipo vinculado a tu cuenta. Espera la verificación del administrador.'
               : result.coachLinkSent
@@ -332,6 +355,8 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
         _ => error.message ?? 'No se pudo enviar la solicitud.',
       };
       _show(message);
+    } on StateError catch (error) {
+      _show(error.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -405,6 +430,8 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
         title: Text(
           widget.registrationId == null
               ? 'Inscribir tu equipo'
+              : widget.isAdminEdit
+              ? 'Editar equipo inscrito'
               : 'Editar planilla',
         ),
       ),
@@ -413,6 +440,7 @@ class _TeamRegistrationScreenState extends State<TeamRegistrationScreen> {
         tournament: widget.tournament,
         rejectionReason: widget.rejectionReason,
         isEditing: widget.registrationId != null,
+        isAdminEdit: widget.isAdminEdit,
         formKey: _formKey,
         teamController: _team,
         coachController: _coach,

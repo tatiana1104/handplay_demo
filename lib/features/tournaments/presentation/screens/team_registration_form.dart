@@ -8,9 +8,11 @@ class TeamRegistrationForm extends StatelessWidget {
   /// ES: Crea el formulario con el estado y las acciones de la pantalla.
   /// EN: Creates the form from screen-owned state and action callbacks.
   const TeamRegistrationForm({
+    super.key,
     required this.tournament,
     required this.rejectionReason,
     required this.isEditing,
+    required this.isAdminEdit,
     required this.formKey,
     required this.teamController,
     required this.coachController,
@@ -39,6 +41,7 @@ class TeamRegistrationForm extends StatelessWidget {
   final Tournament tournament;
   final String? rejectionReason;
   final bool isEditing;
+  final bool isAdminEdit;
   final GlobalKey<FormState> formKey;
   final TextEditingController teamController;
   final TextEditingController coachController;
@@ -101,9 +104,14 @@ class TeamRegistrationForm extends StatelessWidget {
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 3),
-          Text('Inscribe tu equipo', style: theme.textTheme.headlineSmall),
           Text(
-            'Completa la solicitud. El administrador verificará los datos antes de aprobarla.',
+            isAdminEdit ? 'Editar equipo inscrito' : 'Inscribe tu equipo',
+            style: theme.textTheme.headlineSmall,
+          ),
+          Text(
+            isAdminEdit
+                ? 'Puedes actualizar el entrenador y la plantilla. Los cambios de un equipo aprobado se reflejarán en su ficha.'
+                : 'Completa la solicitud. El administrador verificará los datos antes de aprobarla.',
             style: theme.textTheme.bodySmall,
           ),
           Text(
@@ -177,7 +185,7 @@ class TeamRegistrationForm extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: DropdownButtonFormField<String>(
-                  value: category,
+                  initialValue: category,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Categoría *'),
                   items: categories
@@ -198,7 +206,7 @@ class TeamRegistrationForm extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: DropdownButtonFormField<String>(
-                  value: uniformColor,
+                  initialValue: uniformColor,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Color del uniforme *',
@@ -277,9 +285,15 @@ class TeamRegistrationForm extends StatelessWidget {
                 style: theme.textTheme.titleSmall,
               ),
               TextButton.icon(
-                onPressed: onAddPlayer,
+                onPressed: players.length < tournament.maxPlayersPerTeam
+                    ? onAddPlayer
+                    : null,
                 icon: const Icon(Icons.add),
-                label: const Text('Agregar'),
+                label: Text(
+                  players.length < tournament.maxPlayersPerTeam
+                      ? 'Agregar'
+                      : 'Máximo alcanzado',
+                ),
               ),
             ],
           ),
@@ -294,7 +308,12 @@ class TeamRegistrationForm extends StatelessWidget {
               ),
               trailing: IconButton(
                 icon: const Icon(Icons.close),
-                onPressed: () => onRemovePlayer(entry.key),
+                tooltip: players.length > tournament.minPlayersPerTeam
+                    ? 'Eliminar jugador'
+                    : 'No se puede bajar del mínimo de jugadores',
+                onPressed: players.length > tournament.minPlayersPerTeam
+                    ? () => onRemovePlayer(entry.key)
+                    : null,
               ),
             ),
           ),

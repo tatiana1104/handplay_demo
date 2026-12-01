@@ -107,7 +107,7 @@ class _ClubTeamRegistrationDetailScreenState
     return Scaffold(
       appBar: AppBar(title: const Text('Información de la planilla')),
       bottomNavigationBar: AppBottomNavigationBar(
-        selectedIndex: isAdmin ? 4 : 2,
+        selectedIndex: isAdmin ? 3 : 2,
         isAdmin: isAdmin,
       ),
       body: FutureBuilder<Tournament?>(

@@ -12,6 +12,14 @@ class ClubTeamRegistrationRepository {
 
   final FirebaseFirestore _firestore;
 
+  /// ES: Obtiene el correo oficial del club asociado al perfil del usuario.
+  /// EN: Loads the official club email linked to the user's profile.
+  Future<String?> getClubEmailForUser(String userId) async {
+    final profile = await _firestore.collection('users').doc(userId).get();
+    final email = profile.data()?['clubEmail']?.toString().trim().toLowerCase();
+    return email == null || email.isEmpty ? null : email;
+  }
+
   /// ES: Escucha solo planillas cuyo correo pertenece a este club.
   /// EN: Watches only registration forms owned by this club email.
   Stream<QuerySnapshot<Map<String, dynamic>>> watchByClubEmail(String email) {

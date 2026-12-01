@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'public_team_projection.dart';
+
 /// ES: Resultado que la pantalla necesita tras guardar la inscripción.
 /// EN: Result needed by the screen after saving a registration.
 class TeamRegistrationResult {
@@ -29,6 +31,7 @@ class TeamRegistrationService {
   Future<TeamRegistrationResult> submit({
     required String tournamentId,
     required String? registrationId,
+    bool isAdminEdit = false,
     required String teamName,
     required List<String> clubs,
     required String coachName,
@@ -52,6 +55,14 @@ class TeamRegistrationService {
     final registration = registrationId == null
         ? registrations.doc()
         : registrations.doc(registrationId);
+    final existingSnapshot = isAdminEdit && registrationId != null
+        ? await registration.get()
+        : null;
+    if (existingSnapshot != null && !existingSnapshot.exists) {
+      throw StateError('No se encontró la inscripción que se quiere editar.');
+    }
+    final existingStatus =
+        existingSnapshot?.data()?['status']?.toString() ?? 'pending';
     final teamData = {
       if (registrationId == null) 'id': registration.id,
       if (registrationId == null) 'tournamentId': tournamentId,
@@ -69,10 +80,11 @@ class TeamRegistrationService {
       'logoUrl': null,
       'players': registrationPlayers,
       'playerCount': registrationPlayers.length,
-      'status': 'pending',
+      'status': isAdminEdit ? existingStatus : 'pending',
       if (registrationId == null) 'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-      if (registrationId != null) 'rejectionReason': FieldValue.delete(),
+      if (registrationId != null && !isAdminEdit)
+        'rejectionReason': FieldValue.delete(),
     };
     final registrationBatch = _firestore.batch();
 
@@ -83,6 +95,34 @@ class TeamRegistrationService {
         'verificationMessage':
             'Solicitud recibida. Debes esperar a que el administrador verifique la información.',
     }, SetOptions(merge: true));
+    if (isAdminEdit && existingStatus == 'approved') {
+      registrationBatch.set(
+        _firestore
+            .collection('tournaments')
+            .doc(tournamentId)
+            .collection('public_teams')
+            .doc(registration.id),
+        buildApprovedTeamProjection(
+          registrationId: registration.id,
+          registration: teamData,
+          updatedAt: FieldValue.serverTimestamp(),
+        ),
+        SetOptions(merge: true),
+      );
+      registrationBatch.set(
+        _firestore
+            .collection('tournaments')
+            .doc(tournamentId)
+            .collection('teams')
+            .doc(registration.id),
+        {
+          'registrationId': registration.id,
+          'status': 'approved',
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+    }
 
     await registrationBatch.commit().timeout(
       const Duration(seconds: 20),
