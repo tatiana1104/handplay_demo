@@ -9,7 +9,8 @@ void main() {
         id: 'julieth-uid',
         data: {
           'uid': 'julieth-uid',
-          'document': '12345',
+          'document': '',
+          'documentNumber': '12345',
           'displayName': 'Julieth Cano',
           'roles': ['entrenador'],
           'createdAt': DateTime.now(),

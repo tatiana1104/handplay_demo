@@ -123,19 +123,22 @@ class RefereeDirectory {
   /// EN: Builds identity keys for linking user documents.
   static Set<String> _identityKeys(RefereeDirectoryProfile profile) {
     final data = profile.data;
-    final document = (data['document'] ?? data['documentNumber'] ?? '')
-        .toString()
-        .trim();
-    final email = (data['email'] ?? data['correo'] ?? '')
-        .toString()
-        .trim()
-        .toLowerCase();
-    final uid = (data['uid'] ?? '').toString().trim();
     return {
       'id:${profile.id}',
-      if (uid.isNotEmpty) 'id:$uid',
-      if (document.isNotEmpty) 'document:$document',
-      if (email.isNotEmpty) 'email:$email',
+      for (final field in ['uid', 'userId'])
+        if (data[field]?.toString().trim().isNotEmpty == true)
+          'id:${data[field].toString().trim()}',
+      for (final field in [
+        'document',
+        'documentNumber',
+        'numeroDocumento',
+        'cedula',
+      ])
+        if (data[field]?.toString().trim().isNotEmpty == true)
+          'document:${data[field].toString().trim()}',
+      for (final field in ['email', 'correo'])
+        if (data[field]?.toString().trim().isNotEmpty == true)
+          'email:${data[field].toString().trim().toLowerCase()}',
     };
   }
 
