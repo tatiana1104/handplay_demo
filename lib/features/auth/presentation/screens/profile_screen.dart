@@ -8,6 +8,7 @@ import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
 import '../../domain/entities/app_user.dart';
 import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
+import '../../../../shared/widgets/profile_information_section.dart';
 import '../../../../core/routing/route_names.dart';
 import 'profile_completion_screen.dart';
 import '../widgets/club_account_profile_section.dart';
@@ -47,10 +48,6 @@ class ProfileScreen extends StatelessWidget {
     final user = authState is AuthAuthenticated ? authState.user : null;
     final displayName = _displayName(user);
     final email = user?.email ?? 'Sin correo disponible';
-    final roleLabel = user == null
-        ? 'Usuario'
-        : user.roles.map(_roleLabel).join(', ');
-
     if (user == null) {
       return const Scaffold(
         body: Center(child: CircularProgressIndicator()),
@@ -82,6 +79,7 @@ class ProfileScreen extends StatelessWidget {
         if (storedPrimaryRole != null && storedPrimaryRole.isNotEmpty) {
           roles.add(storedPrimaryRole);
         }
+        final roleLabel = roles.map(ProfileScreen._roleLabel).join(', ');
         bool hasRole(String role) => roles.contains(role);
         final normalizedRoles = roles
             .map((item) => item.trim().toLowerCase())
@@ -89,6 +87,14 @@ class ProfileScreen extends StatelessWidget {
         final currentDisplayName =
             profile['displayName']?.toString() ?? displayName;
         final currentEmail = profile['email']?.toString() ?? email;
+        final refereeProfile = <String, dynamic>{
+          ...profile,
+          'document':
+              profile['document'] ??
+              profile['documentNumber'] ??
+              documentNumber,
+          'email': profile['email'] ?? currentEmail,
+        };
         final role =
             normalizedRoles.contains('jugador') ||
                 normalizedRoles.contains('player')
@@ -112,8 +118,8 @@ class ProfileScreen extends StatelessWidget {
             normalizedRoles.contains('publico') ||
             normalizedRoles.contains('public') ||
             normalizedRoles.contains('público');
-        final isClubOnly = hasRole('club') &&
-            normalizedRoles.every((item) => item == 'club');
+        final isClubOnly =
+            hasRole('club') && normalizedRoles.every((item) => item == 'club');
         final hasDocument =
             profile['documentNumber']?.toString().trim().isNotEmpty == true;
         final hasPlayerData =
@@ -165,8 +171,8 @@ class ProfileScreen extends StatelessWidget {
                 user.roles.any(
                   (role) => role == 'admin' || role == 'admin_liga',
                 )
-                ? 4
-                : 2,
+                ? (hasRole('club') ? 4 : 3)
+                : (hasRole('club') ? 3 : 2),
             isAdmin: user.roles.any(
               (role) => role == 'admin' || role == 'admin_liga',
             ),
@@ -203,27 +209,23 @@ class ProfileScreen extends StatelessWidget {
                 style: Theme.of(context).textTheme.labelMedium,
               ),
               const SizedBox(height: 32),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Nombre de la cuenta'),
-                  subtitle: Text(currentDisplayName),
-                ),
-              ),
-              if (!hasRole('club'))
-                Card(
-                  child: ListTile(
-                    leading: const Icon(Icons.badge_outlined),
-                    title: const Text('Número de documento'),
-                    subtitle: Text(documentNumber),
+              ProfileInformationSection(
+                title: 'Información de la cuenta',
+                items: [
+                  ProfileInformationItem(
+                    label: 'Nombre de la cuenta',
+                    value: currentDisplayName,
                   ),
-                ),
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.email_outlined),
-                  title: const Text('Correo electrónico'),
-                  subtitle: Text(currentEmail),
-                ),
+                  if (!hasRole('club'))
+                    ProfileInformationItem(
+                      label: 'Número de documento',
+                      value: documentNumber,
+                    ),
+                  ProfileInformationItem(
+                    label: 'Correo electrónico',
+                    value: currentEmail,
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               if (!isClubOnly)
@@ -273,12 +275,21 @@ class ProfileScreen extends StatelessWidget {
                   context,
                   'Árbitro',
                   Icons.sports_handball_outlined,
-                  () => _showRoleSheet(context, 'Ficha de árbitro', profile, [
-                    'accreditation',
-                    'category',
-                    'phone',
-                    'teamName',
-                  ]),
+                  () => _showRoleSheet(
+                    context,
+                    'Ficha de árbitro',
+                    refereeProfile,
+                    [
+                      'document',
+                      'accreditation',
+                      'category',
+                      'certifications',
+                      'experience',
+                      'specialty',
+                      'phone',
+                      'email',
+                    ],
+                  ),
                 ),
               if (hasRole('jugador') || hasRole('player'))
                 _roleButton(
@@ -294,7 +305,6 @@ class ProfileScreen extends StatelessWidget {
               if (hasRole('club')) ...[
                 ClubAccountProfileSection(
                   clubId: profile['clubId']?.toString() ?? '',
-                  clubEmail: profile['clubEmail']?.toString() ?? currentEmail,
                 ),
               ],
               const SizedBox(height: 24),
@@ -352,11 +362,7 @@ class ProfileScreen extends StatelessWidget {
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(_fieldLabel(field)),
-                subtitle: Text(
-                  profile[field]?.toString().trim().isNotEmpty == true
-                      ? profile[field].toString()
-                      : 'No registrado',
-                ),
+                subtitle: Text(_fieldValue(profile[field])),
               ),
             if (registrationsField != null)
               ..._registrationTiles(profile, registrationsField),
@@ -436,6 +442,7 @@ class ProfileScreen extends StatelessWidget {
       'representativeDocument': 'Documento del representante',
       'representativeEmail': 'Correo del representante',
       'email': 'Correo de acceso',
+      'document': 'Número de documento',
       'coachName': 'Entrenador',
       'coachDocument': 'Documento del entrenador',
       'coachEmail': 'Correo del entrenador',
@@ -443,13 +450,28 @@ class ProfileScreen extends StatelessWidget {
       'assistantDocument': 'Documento del asistente',
       'assistantEmail': 'Correo del asistente',
       'teamName': 'Equipo',
-      'accreditation': 'Acreditación de árbitro',
       'category': 'Categoría',
+      'accreditation': 'Acreditación de árbitro',
+      'certifications': 'Certificaciones',
+      'experience': 'Experiencia',
+      'specialty': 'Especialidad',
       'phone': 'Teléfono',
       'shirtNumber': 'Número de camiseta',
       'position': 'Posición',
     };
     return labels[field] ?? field;
+  }
+
+  String _fieldValue(dynamic value) {
+    if (value is Iterable) {
+      final values = value
+          .map((item) => item?.toString().trim() ?? '')
+          .where((item) => item.isNotEmpty)
+          .toList();
+      return values.isEmpty ? 'No registrado' : values.join(' · ');
+    }
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? 'No registrado' : text;
   }
 
   /// ES: Elige un nombre visible o usa el prefijo del correo como alternativa.
