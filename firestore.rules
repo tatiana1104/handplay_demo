@@ -116,17 +116,25 @@ service cloud.firestore {
           && request.resource.data.uid == userId
           && request.resource.data.roles is list
           && request.resource.data.roles.size() > 0
+          && request.resource.data.roles == resource.data.get('roles', [])
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'clubId', 'clubName', 'clubEmail',
             'representativeName', 'representativeDocument', 'representativeEmail',
             'coachName', 'coachDocument', 'coachEmail',
             'assistantName', 'assistantDocument', 'assistantEmail'
-          ])
-          && (request.resource.data.roles == resource.data.get('roles', [])
-            || request.resource.data.roles.hasOnly([
-              'jugador', 'entrenador', 'arbitro', 'club', 'publico'
-            ])));
+          ]));
       allow delete: if isAdmin();
+
+      // Solo la cuenta propietaria puede registrar sus tokens de notificación.
+      match /devices/{deviceId} {
+        allow read: if isSelf(userId);
+        allow create, update: if isSelf(userId)
+          && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.updatedAt is timestamp;
+        allow delete: if isSelf(userId);
+      }
     }
 
     // Los perfiles de árbitros pueden consultarse para completar inscripciones.
@@ -142,8 +150,15 @@ service cloud.firestore {
       allow read: if isAdmin()
         || isSelf(profileId)
         || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if isSelf(profileId) || isAdmin();
-      allow update: if isSelf(profileId) || isAdmin();
+      allow create: if isAdmin()
+        || (isSelf(profileId)
+          && request.resource.data.get('uid', request.auth.uid) == request.auth.uid
+          && !request.resource.data.keys().hasAny(['approvedUid']));
+      allow update: if isAdmin()
+        || (isSelf(profileId)
+          && request.resource.data.get('uid', request.auth.uid) == request.auth.uid
+          && !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['approvedUid']));
       allow delete: if isSelf(profileId) || isAdmin();
     }
 

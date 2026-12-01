@@ -14,8 +14,19 @@ initializeApp();
 
 const db = getFirestore();
 
+Object.assign(exports, require('./notifications'));
+
 const leagueRoles = new Set(['jugador', 'entrenador', 'arbitro']);
+const leagueRoleAliases = new Map([
+  ['player', 'jugador'],
+  ['coach', 'entrenador'],
+  ['referee', 'arbitro'],
+  ['árbitro', 'arbitro'],
+]);
 const linkedProfileFields = [
+  'document',
+  'documentNumber',
+  'email',
   'displayName',
   'phone',
   'accreditation',
@@ -28,15 +39,52 @@ const linkedProfileFields = [
   'coachName',
   'coachDocument',
   'coachEmail',
+  'assistantName',
+  'assistantDocument',
+  'assistantEmail',
+  'representativeName',
+  'representativeDocument',
+  'representativeEmail',
+  'experience',
+  'specialty',
+  'certifications',
 ];
 
-function isLeagueProfile(profile) {
-  return profile.leagueReferee === true
-    || profile.coachRegistrations != null
-    || profile.playerRegistrations != null;
+function normalizeLeagueRole(role) {
+  const normalized = String(role).trim().toLowerCase();
+  return leagueRoleAliases.get(normalized) || normalized;
 }
 
-async function applyLeagueProfiles(uid, profiles) {
+function firstNonEmptyText(...values) {
+  for (const value of values) {
+    const text = value == null ? '' : String(value).trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function profileDocument(profile) {
+  return firstNonEmptyText(
+    profile.document,
+    profile.documentNumber,
+    profile.numeroDocumento,
+    profile.cedula,
+  );
+}
+
+function isLeagueProfile(profile) {
+  const roles = [
+    ...(Array.isArray(profile.roles) ? profile.roles : []),
+    profile.role,
+    profile.rol,
+  ];
+  return profile.leagueReferee === true
+    || profile.coachRegistrations != null
+    || profile.playerRegistrations != null
+    || roles.some((role) => leagueRoles.has(normalizeLeagueRole(role)));
+}
+
+async function applyLeagueProfiles(uid, profiles, { syncRoles = true } = {}) {
   if (profiles.length === 0) return;
 
   const userRef = db.collection('users').doc(uid);
@@ -52,13 +100,38 @@ async function applyLeagueProfiles(uid, profiles) {
   const updates = {};
 
   for (const profile of profiles) {
-    for (const role of Array.isArray(profile.roles) ? profile.roles : []) {
-      const normalizedRole = String(role).trim().toLowerCase();
-      if (leagueRoles.has(normalizedRole)) roles.add(normalizedRole);
+    if (syncRoles) {
+      for (const role of [
+        ...(Array.isArray(profile.roles) ? profile.roles : []),
+        profile.role,
+        profile.rol,
+      ]) {
+        if (role == null) continue;
+        const normalizedRole = normalizeLeagueRole(role);
+        if (leagueRoles.has(normalizedRole)) roles.add(normalizedRole);
+      }
     }
 
     for (const field of linkedProfileFields) {
-      const value = profile[field];
+      const value = field === 'displayName'
+        ? firstNonEmptyText(profile.displayName, profile.name, profile.nombre)
+        : field === 'phone'
+          ? firstNonEmptyText(profile.phone, profile.telefono)
+          : field === 'email'
+            ? firstNonEmptyText(profile.email, profile.correo)
+            : field === 'document'
+              ? firstNonEmptyText(profile.document, profile.documentNumber)
+              : field === 'documentNumber'
+                ? firstNonEmptyText(profile.documentNumber, profile.document)
+                : profile[field];
+      if (field === 'certifications' && Array.isArray(value)) {
+        const currentValue = updates[field] ?? userData[field];
+        updates[field] = Array.from(new Set([
+          ...(Array.isArray(currentValue) ? currentValue : []),
+          ...value,
+        ]));
+        continue;
+      }
       if (
         value == null
         || (typeof value === 'string' && value.trim().length === 0)
@@ -85,9 +158,16 @@ async function applyLeagueProfiles(uid, profiles) {
         ...profile[field],
       };
     }
+    if (syncRoles && profile.profileCompletedByRole != null) {
+      updates.profileCompletedByRole = {
+        ...(userData.profileCompletedByRole || {}),
+        ...(updates.profileCompletedByRole || {}),
+        ...profile.profileCompletedByRole,
+      };
+    }
   }
 
-  if (roles.size > 0) updates.roles = Array.from(roles).sort();
+  if (syncRoles && roles.size > 0) updates.roles = Array.from(roles).sort();
   if (Object.keys(updates).length === 0) return;
 
   await userRef.set({
@@ -102,79 +182,180 @@ async function findLeagueProfiles(document) {
   const results = await Promise.all([
     directory.where('document', '==', document).get(),
     directory.where('documentNumber', '==', document).get(),
+    directory.where('numeroDocumento', '==', document).get(),
+    directory.where('cedula', '==', document).get(),
     directory.doc(`document_${document.replaceAll('/', '_')}`).get(),
   ]);
   const profiles = new Map();
   for (const result of results) {
     if (result.docs) {
-      for (const profile of result.docs) profiles.set(profile.id, profile.data());
+      for (const profile of result.docs) {
+        profiles.set(profile.id, { id: profile.id, data: profile.data() });
+      }
     } else if (result.exists) {
-      profiles.set(result.id, result.data());
+      profiles.set(result.id, { id: result.id, data: result.data() });
     }
   }
-  return Array.from(profiles.values()).filter(isLeagueProfile);
+  return Array.from(profiles.values()).filter(({ data }) =>
+    isLeagueProfile(data));
 }
 
 async function syncLeagueProfilesToAccount(uid, document) {
   if (!document) return;
   const profiles = await findLeagueProfiles(document);
-  await applyLeagueProfiles(uid, profiles);
+  const eligible = profiles.filter(({ data }) => {
+    const approvedUid = firstNonEmptyText(data.approvedUid);
+    return !approvedUid || approvedUid === uid;
+  });
+  const pendingApproval = eligible.filter(
+    ({ data }) => !firstNonEmptyText(data.approvedUid),
+  );
+  const approved = eligible.filter(({ data }) => data.approvedUid === uid);
+
+  await applyLeagueProfiles(
+    uid,
+    pendingApproval.map(({ data }) => data),
+    { syncRoles: false },
+  );
+  await syncLinkedAccount(uid, approved);
+}
+
+const matchOfficialFields = [
+  'refereeId',
+  'refereeOne',
+  'refereeTwo',
+  'timekeeper',
+  'scorer',
+];
+
+async function syncAssignedMatchAliases(uid, aliases) {
+  const legacyAliases = Array.from(new Set(aliases.filter(Boolean)));
+  if (legacyAliases.length === 0) return;
+
+  const matches = db.collectionGroup('matches');
+  const snapshots = await Promise.all(
+    legacyAliases.flatMap((alias) => [
+      matches.where('officialIds', 'array-contains', alias).get(),
+      ...matchOfficialFields.flatMap((field) => [
+        matches.where(field, '==', alias).get(),
+        matches.where(`${field}Ids`, 'array-contains', alias).get(),
+      ]),
+    ]),
+  );
+  const matchingMatches = new Map();
+  for (const snapshot of snapshots) {
+    for (const match of snapshot.docs) matchingMatches.set(match.ref.path, match);
+  }
+
+  const updates = [];
+  for (const match of matchingMatches.values()) {
+    const data = match.data();
+    const assignedFields = matchOfficialFields.filter((field) => {
+      const ids = Array.isArray(data[`${field}Ids`])
+        ? data[`${field}Ids`].map(String)
+        : [];
+      return legacyAliases.includes(String(data[field] || ''))
+        || ids.some((id) => legacyAliases.includes(id));
+    });
+    const officialIds = Array.isArray(data.officialIds)
+      ? data.officialIds.map(String)
+      : [];
+    const update = {};
+    for (const field of assignedFields) {
+      update[`${field}Ids`] = FieldValue.arrayUnion(uid);
+    }
+    if (
+      assignedFields.length > 0
+      || officialIds.some((id) => legacyAliases.includes(id))
+    ) {
+      update.officialIds = FieldValue.arrayUnion(uid);
+    }
+    if (Object.keys(update).length > 0) updates.push({ ref: match.ref, update });
+  }
+
+  for (let offset = 0; offset < updates.length; offset += 450) {
+    const batch = db.batch();
+    for (const item of updates.slice(offset, offset + 450)) {
+      batch.update(item.ref, item.update);
+    }
+    await batch.commit();
+  }
+}
+
+async function syncLinkedAccount(uid, profiles) {
+  if (profiles.length === 0) return;
+  const profileData = profiles.map(({ data }) => data);
+  await applyLeagueProfiles(uid, profileData);
+  const aliases = [uid];
+  for (const profile of profiles) {
+    aliases.push(profile.id, profile.data.uid, profile.data.userId);
+    if (profile.data.uid !== uid) {
+      await db.collection('profile_directory').doc(profile.id).set({
+        uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+    }
+  }
+  await syncAssignedMatchAliases(uid, aliases);
 }
 
 exports.syncLeagueProfilesOnAccountCreated = onDocumentCreated(
   'users/{uid}',
   async (event) => {
     const user = event.data?.data();
-    const document = String(user?.document || user?.documentNumber || '').trim();
+    const document = profileDocument(user || {});
     if (document) {
       await syncLeagueProfilesToAccount(event.params.uid, document);
     }
   },
 );
 
-async function syncLeagueProfileDirectoryEntry(profile) {
+exports.syncLeagueProfilesOnAccountDocumentAdded = onDocumentUpdated(
+  'users/{uid}',
+  async (event) => {
+    const before = profileDocument(event.data?.before.data() || {});
+    const after = profileDocument(event.data?.after.data() || {});
+    if (!after || after === before) return;
+    await syncLeagueProfilesToAccount(event.params.uid, after);
+  },
+);
+
+async function syncLeagueProfileDirectoryEntry(profile, profileId) {
   if (!profile || !isLeagueProfile(profile)) return;
-  const document = String(profile.document || profile.documentNumber || '').trim();
-  if (!document) return;
+  const document = profileDocument(profile);
+  const uid = firstNonEmptyText(profile.approvedUid);
+  if (!document || !uid) return;
 
-  const users = db.collection('users');
-  const results = await Promise.all([
-    users.where('document', '==', document).get(),
-    users.where('documentNumber', '==', document).get(),
-  ]);
-  const accounts = new Map();
-  for (const result of results) {
-    for (const account of result.docs) accounts.set(account.id, account);
+  try {
+    await getAuth().getUser(uid);
+  } catch (error) {
+    if (error.code === 'auth/user-not-found') return;
+    throw error;
   }
 
-  const authenticatedAccounts = [];
-  for (const account of accounts.values()) {
-    try {
-      await getAuth().getUser(account.id);
-      authenticatedAccounts.push(account);
-    } catch (error) {
-      if (error.code !== 'auth/user-not-found') throw error;
-    }
-  }
-  if (authenticatedAccounts.length > 1) {
-    logger.warn('Multiple authenticated accounts share a league document', {
-      document,
-    });
-    return;
-  }
-  if (authenticatedAccounts.length === 1) {
-    await applyLeagueProfiles(authenticatedAccounts[0].id, [profile]);
-  }
+  const account = await db.collection('users').doc(uid).get();
+  if (!account.exists || profileDocument(account.data() || {}) !== document) return;
+
+  await syncLinkedAccount(uid, [{
+    id: profileId,
+    data: profile,
+  }]);
 }
 
 exports.syncLeagueProfileOnDirectoryCreated = onDocumentCreated(
   'profile_directory/{profileId}',
-  async (event) => syncLeagueProfileDirectoryEntry(event.data?.data()),
+  async (event) => syncLeagueProfileDirectoryEntry(
+    event.data?.data(),
+    event.params.profileId,
+  ),
 );
 
 exports.syncLeagueProfileOnDirectoryUpdated = onDocumentUpdated(
   'profile_directory/{profileId}',
-  async (event) => syncLeagueProfileDirectoryEntry(event.data?.after.data()),
+  async (event) => syncLeagueProfileDirectoryEntry(
+    event.data?.after.data(),
+    event.params.profileId,
+  ),
 );
 
 function makePublicTeamSummary(registration, registrationId) {
@@ -340,7 +521,6 @@ exports.activateTournamentWhenMatchFinishes = onDocumentUpdated(
     if (!before || !after || before.status === 'finished' || after.status !== 'finished') {
       return;
     }
-
     const matchRef = event.data.after.ref;
     const tournamentRef = db.collection('tournaments').doc(event.params.tournamentId);
     await db.runTransaction(async (transaction) => {

@@ -15,6 +15,7 @@ import 'auth_error_mapper.dart';
 class AuthRemoteDataSource {
   final fb.FirebaseAuth _firebaseAuth;
   final GoogleSignIn _googleSignIn;
+  final Future<void> Function()? unregisterDeviceNotifications;
 
   bool _googleInitialized = false;
 
@@ -23,6 +24,7 @@ class AuthRemoteDataSource {
   AuthRemoteDataSource({
     fb.FirebaseAuth? firebaseAuth,
     GoogleSignIn? googleSignIn,
+    this.unregisterDeviceNotifications,
   }) : _firebaseAuth = firebaseAuth ?? fb.FirebaseAuth.instance,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance;
 
@@ -91,9 +93,7 @@ class AuthRemoteDataSource {
           ? await _findRegisteredClubByEmail(email)
           : null;
       final registeredClubData = registeredClub?.data();
-      final officialClubName = registeredClubData?['name']
-          ?.toString()
-          .trim();
+      final officialClubName = registeredClubData?['name']?.toString().trim();
       if (normalizedAccountType == 'club' &&
           (registeredClub == null || officialClubName?.isNotEmpty != true)) {
         throw const ServerException(
@@ -243,12 +243,10 @@ class AuthRemoteDataSource {
       if (clubAccount && registeredClub != null) ...{
         'clubId': registeredClub.id,
         'clubEmail': registeredClubData?['email'],
-        'representativeName':
-            registeredClubData?['representativeName'] ?? '',
+        'representativeName': registeredClubData?['representativeName'] ?? '',
         'representativeDocument':
             registeredClubData?['representativeDocument'] ?? '',
-        'representativeEmail':
-            registeredClubData?['representativeEmail'] ?? '',
+        'representativeEmail': registeredClubData?['representativeEmail'] ?? '',
         'coachName': registeredClubData?['coachName'],
         'coachDocument': registeredClubData?['coachDocument'],
         'coachEmail': registeredClubData?['coachEmail'],
@@ -351,6 +349,7 @@ class AuthRemoteDataSource {
   /// ES: Cierra Firebase y limpia cualquier sesión de Google Sign-In.
   /// EN: Signs out of Firebase and clears any Google Sign-In session.
   Future<void> signOut() async {
+    await unregisterDeviceNotifications?.call();
     await _firebaseAuth.signOut();
     try {
       await _googleSignIn.signOut();
