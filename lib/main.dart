@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -20,11 +19,13 @@ import 'features/auth/presentation/screens/recover_password_screen.dart';
 import 'features/auth/presentation/screens/profile_edit_screen.dart';
 import 'features/auth/presentation/screens/register_screen.dart';
 import 'features/auth/presentation/screens/splash_screen.dart';
+import 'features/notifications/data/notification_service.dart';
 import 'features/matches/presentation/screens/calendar_screen.dart';
 import 'features/matches/presentation/screens/live_match_screen.dart';
 import 'features/referees/presentation/screens/referees_screen.dart';
 import 'features/teams/presentation/screens/clubs_screen.dart';
 import 'features/tournaments/presentation/screens/create_tournament_screen.dart';
+import 'features/tournaments/presentation/screens/club_team_registrations_screen.dart';
 import 'features/tournaments/presentation/screens/torneos_screen.dart';
 import 'features/tournaments/presentation/screens/tournament_detail_screen.dart';
 import 'features/tournaments/domain/models/tournament_models.dart';
@@ -48,23 +49,7 @@ Future<void> main() async {
   await initDependencies();
   runApp(const HandPlayApp());
   // Las notificaciones no deben retrasar ni bloquear el primer frame.
-  unawaited(_requestNotificationPermission());
-  FirebaseMessaging.onMessage.listen((message) {
-    debugPrint('[v0] Notificación recibida: ${message.notification?.title}');
-  });
-}
-
-Future<void> _requestNotificationPermission() async {
-  try {
-    await FirebaseMessaging.instance.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-      provisional: false,
-    );
-  } catch (error) {
-    debugPrint('[v0] No se pudo solicitar permiso de notificaciones: $error');
-  }
+  unawaited(NotificationService.instance.initialize());
 }
 
 /// ES: Widget raíz que administra el BLoC de autenticación y las rutas.
@@ -151,6 +136,12 @@ class _HandPlayAppState extends State<HandPlayApp> {
         final canManageClubs =
             normalizedRoles.contains('admin') ||
             normalizedRoles.contains('admin_liga');
+        if (state.matchedLocation == RouteNames.clubRegistrations &&
+            (!isAuthenticated ||
+                isPublicRole ||
+                !normalizedRoles.contains('club'))) {
+          return RouteNames.home;
+        }
         if (state.matchedLocation == RouteNames.clubs &&
             (!isAuthenticated || isPublicRole || !canManageClubs)) {
           return RouteNames.home;
@@ -221,6 +212,10 @@ class _HandPlayAppState extends State<HandPlayApp> {
         GoRoute(
           path: RouteNames.profile,
           builder: (context, state) => const ProfileScreen(),
+        ),
+        GoRoute(
+          path: RouteNames.clubRegistrations,
+          builder: (context, state) => const ClubTeamRegistrationsScreen(),
         ),
         GoRoute(
           path: RouteNames.calendar,
@@ -310,6 +305,7 @@ class _HandPlayAppState extends State<HandPlayApp> {
       value: _authBloc,
       child: MaterialApp.router(
         title: AppConstants.appName,
+        scaffoldMessengerKey: NotificationService.scaffoldMessengerKey,
         theme: AppTheme.light,
         darkTheme: AppTheme.dark,
         themeMode: ThemeMode.system,

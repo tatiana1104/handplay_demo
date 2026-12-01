@@ -22,6 +22,8 @@ class RouteNames {
   static const String tournamentDetail =
       '/torneos/detalle'; // Detalle público de torneo
   static const String profile = '/perfil'; // Perfil de la cuenta autenticada
+  static const String clubRegistrations =
+      '/club/planillas'; // ES: Planillas del club. EN: Club registrations.
   static const String calendar = '/calendario'; // Calendario de partidos
   static const String referees = '/arbitros'; // Gestión de árbitros
   static const String liveMatch = '/partido-en-vivo'; // Partido en vivo

@@ -25,10 +25,17 @@ class AppBottomNavigationBar extends StatelessWidget {
     this.onTap, // Callback que se ejecuta cuando se toca un elemento de la barra de navegación inferior. Si es nulo, se usa la navegación por defecto a las rutas definidas en `RouteNames`.
   });
 
-  int _safeSelectedIndex(int index, bool authenticated, bool admin) {
-    final itemCount = authenticated ? (admin ? 5 : 3) : 3;
+  int _safeSelectedIndex(int index, bool authenticated, bool admin, bool club) {
+    final itemCount = authenticated
+        ? (admin ? (club ? 5 : 4) : (club ? 4 : 3))
+        : 3;
     return index >= 0 && index < itemCount ? index : 0;
   }
+
+  /// ES: Abre la pantalla independiente de planillas del club.
+  /// EN: Opens the club's standalone registration screen.
+  void _openClubRegistrations(BuildContext context) =>
+      context.push<void>(RouteNames.clubRegistrations);
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +55,8 @@ class AppBottomNavigationBar extends StatelessWidget {
         (isAdmin ||
             normalizedRoles.contains('admin') ||
             normalizedRoles.contains('admin_liga'));
+    final hasClubRole =
+        hasAuthenticatedSession && normalizedRoles.contains('club');
     // El contexto de la pestaña se expresa mediante selectedIndex para mantener el banner estable.
     final routeSelectedIndex = selectedIndex;
 
@@ -70,6 +79,7 @@ class AppBottomNavigationBar extends StatelessWidget {
             routeSelectedIndex ?? 0,
             hasAuthenticatedSession,
             effectiveAdmin,
+            hasClubRole,
           ), // Índice válido para los elementos visibles
           onTap: (index) {
             // Callback que se ejecuta cuando se toca un elemento de la barra de navegación inferior
@@ -86,11 +96,15 @@ class AppBottomNavigationBar extends StatelessWidget {
                 GoRouter.of(context).go(RouteNames.home);
                 break;
               case 1:
-                GoRouter.of(context).go(RouteNames.calendar);
+                GoRouter.of(context).go(
+                  effectiveAdmin ? RouteNames.referees : RouteNames.calendar,
+                );
                 break;
               case 2:
                 if (effectiveAdmin) {
-                  GoRouter.of(context).go(RouteNames.referees);
+                  GoRouter.of(context).go(RouteNames.clubs);
+                } else if (hasClubRole) {
+                  _openClubRegistrations(context);
                 } else {
                   context.go(
                     hasAuthenticatedSession
@@ -100,10 +114,18 @@ class AppBottomNavigationBar extends StatelessWidget {
                 }
                 break;
               case 3:
-                if (effectiveAdmin) GoRouter.of(context).go(RouteNames.clubs);
+                if (effectiveAdmin && hasClubRole) {
+                  _openClubRegistrations(context);
+                } else if (hasClubRole) {
+                  context.go(RouteNames.profile);
+                } else if (effectiveAdmin) {
+                  context.go(RouteNames.profile);
+                }
                 break;
               case 4:
-                if (effectiveAdmin) context.go(RouteNames.profile);
+                if (effectiveAdmin && hasClubRole) {
+                  context.go(RouteNames.profile);
+                }
                 break;
             }
           },
@@ -137,10 +159,11 @@ class AppBottomNavigationBar extends StatelessWidget {
                     icon: Icon(Icons.home_rounded),
                     label: 'Home',
                   ),
-                  const BottomNavigationBarItem(
-                    icon: Icon(Icons.calendar_month_rounded),
-                    label: 'Calendario',
-                  ),
+                  if (!effectiveAdmin)
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.calendar_month_rounded),
+                      label: 'Calendario',
+                    ),
                   if (effectiveAdmin)
                     const BottomNavigationBarItem(
                       icon: Icon(Icons.sports_outlined),
@@ -150,6 +173,11 @@ class AppBottomNavigationBar extends StatelessWidget {
                     const BottomNavigationBarItem(
                       icon: Icon(Icons.groups_2_outlined),
                       label: 'Clubes',
+                    ),
+                  if (hasClubRole)
+                    const BottomNavigationBarItem(
+                      icon: Icon(Icons.assignment_outlined),
+                      label: 'Planillas',
                     ),
                   const BottomNavigationBarItem(
                     icon: Icon(Icons.person_rounded),

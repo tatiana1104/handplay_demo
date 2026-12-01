@@ -11,6 +11,7 @@ import '../../features/auth/domain/usecases/sign_in_with_email_password.dart';
 import '../../features/auth/domain/usecases/sign_in_with_google.dart';
 import '../../features/auth/domain/usecases/sign_out.dart';
 import '../../features/auth/presentation/bloc/auth_bloc.dart';
+import '../../features/notifications/data/notification_service.dart';
 
 /// Service locator de la app (patrón `get_it`). `initDependencies()`
 /// se llama una sola vez, en `main()`, antes de `runApp`.
@@ -36,7 +37,12 @@ void _initAuthDependencies() {
 
   // --- Data layer ---
   sl.registerLazySingleton<AuthRemoteDataSource>(
-    () => AuthRemoteDataSource(firebaseAuth: sl(), googleSignIn: sl()),
+    () => AuthRemoteDataSource(
+      firebaseAuth: sl(),
+      googleSignIn: sl(),
+      unregisterDeviceNotifications:
+          NotificationService.instance.unregisterCurrentDevice,
+    ),
   );
 
   sl.registerLazySingleton<AuthRepository>(

@@ -22,7 +22,11 @@ class _ClubsScreenState extends State<ClubsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Clubes de la liga')),
-      bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: 3, isAuthenticated: true, isAdmin: true),
+      bottomNavigationBar: const AppBottomNavigationBar(
+        selectedIndex: 2,
+        isAuthenticated: true,
+        isAdmin: true,
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _editClub(),
         icon: const Icon(Icons.add),
@@ -31,10 +35,17 @@ class _ClubsScreenState extends State<ClubsScreen> {
       body: StreamBuilder<List<ClubModel>>(
         stream: _repository.watchClubs(),
         builder: (context, snapshot) {
-          if (snapshot.hasError) return const Center(child: Text('No se pudieron cargar los clubes.'));
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          if (snapshot.hasError)
+            return const Center(
+              child: Text('No se pudieron cargar los clubes.'),
+            );
+          if (!snapshot.hasData)
+            return const Center(child: CircularProgressIndicator());
           final clubs = snapshot.data!;
-          if (clubs.isEmpty) return const Center(child: Text('Todavía no hay clubes registrados.'));
+          if (clubs.isEmpty)
+            return const Center(
+              child: Text('Todavía no hay clubes registrados.'),
+            );
           return ListView.separated(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
             itemCount: clubs.length,
@@ -44,16 +55,36 @@ class _ClubsScreenState extends State<ClubsScreen> {
               return Card(
                 margin: EdgeInsets.zero,
                 child: ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.groups_outlined)),
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.groups_outlined),
+                  ),
                   title: Text(club.name),
                   subtitle: const Text('Ver equipos, jugadores y entrenadores'),
-                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ClubDetailScreen(club: club))),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ClubDetailScreen(club: club),
+                    ),
+                  ),
                   trailing: PopupMenuButton<String>(
                     tooltip: 'Acciones del club',
-                    onSelected: (action) => action == 'edit' ? _editClub(club: club) : _deleteClub(club),
+                    onSelected: (action) => action == 'edit'
+                        ? _editClub(club: club)
+                        : _deleteClub(club),
                     itemBuilder: (context) => const [
-                      PopupMenuItem(value: 'edit', child: ListTile(leading: Icon(Icons.edit_outlined), title: Text('Editar'))),
-                      PopupMenuItem(value: 'delete', child: ListTile(leading: Icon(Icons.delete_outline), title: Text('Eliminar'))),
+                      PopupMenuItem(
+                        value: 'edit',
+                        child: ListTile(
+                          leading: Icon(Icons.edit_outlined),
+                          title: Text('Editar'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: ListTile(
+                          leading: Icon(Icons.delete_outline),
+                          title: Text('Eliminar'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -66,28 +97,33 @@ class _ClubsScreenState extends State<ClubsScreen> {
   }
 
   Future<void> _editClub({ClubModel? club}) async {
-    final result = await Navigator.of(context).push<
-      ({
-        String name,
-        String email,
-        String representativeName,
-        String representativeDocument,
-        String representativeEmail,
-        String coachName,
-        String coachDocument,
-        String coachEmail,
-        String assistantName,
-        String assistantDocument,
-        String assistantEmail,
-      })
-    >(MaterialPageRoute(builder: (_) => _ClubEditScreen(club: club)));
+    final result = await Navigator.of(context)
+        .push<
+          ({
+            String name,
+            String email,
+            String representativeName,
+            String representativeDocument,
+            String representativeEmail,
+            String coachName,
+            String coachDocument,
+            String coachEmail,
+            String assistantName,
+            String assistantDocument,
+            String assistantEmail,
+          })
+        >(MaterialPageRoute(builder: (_) => _ClubEditScreen(club: club)));
     final name = result?.name;
     if (name == null || !mounted || _savingClub) return;
     setState(() => _savingClub = true);
     try {
       final clubs = await _repository.watchClubs().first;
       if (!mounted) return;
-      final duplicate = clubs.any((item) => item.id != club?.id && item.name.trim().toLowerCase() == name.toLowerCase());
+      final duplicate = clubs.any(
+        (item) =>
+            item.id != club?.id &&
+            item.name.trim().toLowerCase() == name.toLowerCase(),
+      );
       if (duplicate) {
         _showMessage('Ya existe un club con ese nombre.');
         return;
@@ -130,7 +166,8 @@ class _ClubsScreenState extends State<ClubsScreen> {
           ),
         );
       }
-      if (mounted) _showMessage(club == null ? 'Club registrado.' : 'Club actualizado.');
+      if (mounted)
+        _showMessage(club == null ? 'Club registrado.' : 'Club actualizado.');
     } on FirebaseException catch (error) {
       if (mounted) _showMessage('No se pudo guardar el club (${error.code}).');
     } finally {
@@ -145,8 +182,14 @@ class _ClubsScreenState extends State<ClubsScreen> {
         title: const Text('Eliminar club'),
         content: Text('¿Eliminar "${club.name}" del catálogo de clubes?'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Eliminar')),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Eliminar'),
+          ),
         ],
       ),
     );
@@ -163,7 +206,9 @@ class _ClubsScreenState extends State<ClubsScreen> {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
     });
   }
 }
@@ -208,11 +253,19 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
       text: widget.club?.representativeEmail ?? '',
     );
     _coachName = TextEditingController(text: widget.club?.coachName ?? '');
-    _coachDocument = TextEditingController(text: widget.club?.coachDocument ?? '');
+    _coachDocument = TextEditingController(
+      text: widget.club?.coachDocument ?? '',
+    );
     _coachEmail = TextEditingController(text: widget.club?.coachEmail ?? '');
-    _assistantName = TextEditingController(text: widget.club?.assistantName ?? '');
-    _assistantDocument = TextEditingController(text: widget.club?.assistantDocument ?? '');
-    _assistantEmail = TextEditingController(text: widget.club?.assistantEmail ?? '');
+    _assistantName = TextEditingController(
+      text: widget.club?.assistantName ?? '',
+    );
+    _assistantDocument = TextEditingController(
+      text: widget.club?.assistantDocument ?? '',
+    );
+    _assistantEmail = TextEditingController(
+      text: widget.club?.assistantEmail ?? '',
+    );
   }
 
   @override
@@ -239,20 +292,38 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
       final data = await _repository.findPersonByDocument(document);
       if (!mounted) return;
       if (data == null) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se encontró una persona con ese documento.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se encontró una persona con ese documento.'),
+          ),
+        );
         return;
       }
-      (coach ? _coachName : _assistantName).text = data['displayName']?.toString() ?? data['nombre']?.toString() ?? data['name']?.toString() ?? data['fullName']?.toString() ?? '';
-      (coach ? _coachEmail : _assistantEmail).text = data['email']?.toString() ?? data['correo']?.toString() ?? data['emailAddress']?.toString() ?? '';
+      (coach ? _coachName : _assistantName).text =
+          data['displayName']?.toString() ??
+          data['nombre']?.toString() ??
+          data['name']?.toString() ??
+          data['fullName']?.toString() ??
+          '';
+      (coach ? _coachEmail : _assistantEmail).text =
+          data['email']?.toString() ??
+          data['correo']?.toString() ??
+          data['emailAddress']?.toString() ??
+          '';
     } finally {
-      if (mounted) setState(() => coach ? _searchingCoach = false : _searchingAssistant = false);
+      if (mounted)
+        setState(
+          () => coach ? _searchingCoach = false : _searchingAssistant = false,
+        );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.club == null ? 'Registrar club' : 'Editar club')),
+      appBar: AppBar(
+        title: Text(widget.club == null ? 'Registrar club' : 'Editar club'),
+      ),
       bottomNavigationBar: const AppBottomNavigationBar(selectedIndex: null),
       body: SafeArea(
         child: Form(
@@ -282,8 +353,9 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
                 ),
                 validator: (value) =>
                     value == null ||
-                        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                            .hasMatch(value.trim())
+                        !RegExp(
+                          r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                        ).hasMatch(value.trim())
                     ? 'Escribe un correo válido'
                     : null,
               ),
@@ -413,10 +485,10 @@ class _ClubEditScreenState extends State<_ClubEditScreen> {
                             name: _controller.text.trim(),
                             email: _email.text.trim(),
                             representativeName: _representativeName.text.trim(),
-                            representativeDocument:
-                                _representativeDocument.text.trim(),
-                            representativeEmail:
-                                _representativeEmail.text.trim(),
+                            representativeDocument: _representativeDocument.text
+                                .trim(),
+                            representativeEmail: _representativeEmail.text
+                                .trim(),
                             coachName: _coachName.text.trim(),
                             coachDocument: _coachDocument.text.trim(),
                             coachEmail: _coachEmail.text.trim(),
