@@ -36,5 +36,6 @@ class RouteNames {
   static const String recoverPassword =
       '/recover-password'; // Ruta de la pantalla de recuperación de contraseña
   static const String editProfile = '/perfil/editar';
+  static const String adminPlayers = '/perfil/jugadores';
   static const String changePassword = '/perfil/cambiar-contrasena';
 }

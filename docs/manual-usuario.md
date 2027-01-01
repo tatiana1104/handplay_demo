@@ -66,6 +66,10 @@ Las cuentas de club pueden abrir **Planillas** para consultar las planillas asoc
 
 Los administradores de liga abren **Clubes** para consultar el catálogo, ver los equipos, jugadores y entrenadores asociados, y crear o editar registros de clubes. Al editar personal, se puede buscar por número de documento; revisa el nombre y el correo mostrados antes de guardar. La pantalla de edición permite desplazarse para que el teclado no cubra los campos.
 
+### Directorio de jugadores
+
+Desde **Perfil**, el administrador de liga puede abrir **Directorio de jugadores**. La lista reúne cuentas, fichas de liga e inscripciones de equipos (incluidas las que aún están pendientes de aprobación), permite buscar por nombre, documento, correo o equipo y abrir el detalle de cada jugador. En la ficha se muestran los datos disponibles y las inscripciones o planillas relacionadas. La información que aparece depende de los registros existentes; los datos no registrados no se pueden completar desde esta consulta.
+
 ## 6. Árbitros, calendario y partidos
 
 ### Árbitros

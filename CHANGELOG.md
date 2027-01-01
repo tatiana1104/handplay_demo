@@ -49,6 +49,7 @@ Registro de cambios del proyecto **handplay**. Este documento resume la evoluci�
 
 ### Usuarios, roles y árbitros
 
+- Se agregó al perfil del administrador un directorio de jugadores con búsqueda y ficha detallada, unificando cuentas, fichas de liga e inscripciones de equipos.
 - Se implementó autenticación con Firebase y arquitectura por capas alrededor de `AuthBloc`.
 - Se agregaron perfiles multirol para administradores, entrenadores, jugadores y árbitros.
 - Se sincronizan roles y perfiles entre Firebase Auth y Firestore.

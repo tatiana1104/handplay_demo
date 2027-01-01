@@ -85,6 +85,9 @@ class ProfileScreen extends StatelessWidget {
         final normalizedRoles = roles
             .map((item) => item.trim().toLowerCase())
             .toSet();
+        final isLeagueAdmin =
+            normalizedRoles.contains('admin') ||
+            normalizedRoles.contains('admin_liga');
         final currentDisplayName = _firstNonEmpty([
           profile['displayName'],
           profile['nombre'],
@@ -326,6 +329,18 @@ class ProfileScreen extends StatelessWidget {
                   clubId: profile['clubId']?.toString() ?? '',
                 ),
               ],
+              if (isLeagueAdmin)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.groups_outlined),
+                    title: const Text('Directorio de jugadores'),
+                    subtitle: const Text(
+                      'Consulta las cuentas y fichas de jugadores de la liga.',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(RouteNames.adminPlayers),
+                  ),
+                ),
               if (!profileCompleted && !snapshot.hasError)
                 Card(
                   child: ListTile(

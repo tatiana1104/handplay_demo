@@ -15,6 +15,7 @@ import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/auth_state.dart';
 import 'features/auth/presentation/screens/login_screen.dart';
 import 'features/auth/presentation/screens/profile_screen.dart';
+import 'features/auth/presentation/screens/admin_player_directory_screen.dart';
 import 'features/auth/presentation/screens/recover_password_screen.dart';
 import 'features/auth/presentation/screens/profile_edit_screen.dart';
 import 'features/auth/presentation/screens/register_screen.dart';
@@ -212,6 +213,10 @@ class _HandPlayAppState extends State<HandPlayApp> {
         GoRoute(
           path: RouteNames.profile,
           builder: (context, state) => const ProfileScreen(),
+        ),
+        GoRoute(
+          path: RouteNames.adminPlayers,
+          builder: (context, state) => const AdminPlayerDirectoryScreen(),
         ),
         GoRoute(
           path: RouteNames.clubRegistrations,
