@@ -17,6 +17,27 @@ flowchart TD
 
 Las pantallas no buscan perfiles de terceros por documento mediante lecturas públicas. Las reglas permiten lectura de perfiles propios y de administración.
 
+## Unificación manual de cuenta y ficha en el plan Spark
+
+```mermaid
+flowchart TD
+  A[Jugador crea cuenta] --> B[Admin busca documento]
+  B --> C[Leer users y profile_directory con permisos de admin]
+  C --> D[Seleccionar cuenta destino y orígenes]
+  D --> E{"¿Documentos coinciden y aprobaciones son compatibles?"}
+  E -- No --> F[Cancelar sin cambios]
+  E -- Sí --> G[Transacción combina perfil e inscripciones]
+  G --> H[Marcar cuenta antigua como migrada]
+  G --> I[Marcar ficha con linkedUid y linkedAt]
+  H --> J[Conservar los registros de origen]
+  I --> J
+  J --> K[No trasladar roles ni eliminar cuenta Auth]
+```
+
+El registro e inicio de sesión no llaman a Cloud Functions, por lo que también funcionan en Spark. La herramienta solo está disponible para administración y las reglas de Firestore siguen protegiendo los datos. Los roles del perfil destino y sus aprobaciones no se modifican; tampoco se borra la cuenta Auth antigua.
+
+Si el proyecto se actualiza a un plan que permita desplegar Cloud Functions, los triggers pueden sincronizar fichas automáticamente. `linkedUid` no equivale a `approvedUid`, y `normalizedDocument` no habilita lecturas públicas. Un ID `document_<documento>` representa una ficha de planilla, nunca un UID de cuenta.
+
 ## Inscripción y aprobación de equipos
 
 ```mermaid

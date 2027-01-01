@@ -12,15 +12,24 @@ erDiagram
     string email
     string document
     string documentNumber
+    string normalizedDocument
     string[] roles
+    string mergedIntoUid
+    timestamp mergedAt
     timestamp createdAt
   }
   PROFILE_DIRECTORY {
     string id PK
     string uid FK
+    string linkedUid FK
+    string approvedUid
+    timestamp linkedAt
     string name
     string document
     string documentNumber
+    string normalizedDocument
+    map coachRegistrations
+    map playerRegistrations
     string phone
     string role
   }
@@ -94,6 +103,7 @@ users/club_{emailKey}  (usuario de club creado al inscribir)
 clubs/{clubId}          (email, coachName, coachDocument, coachEmail, assistantName, assistantDocument, assistantEmail)
 users/club_{emailKey}   (usuario Firestore asociado al correo del club)
 profile_directory/{profileId}
+profile_directory/document_{documento} (ficha de planilla; no es una cuenta Auth)
 clubs/{clubId}
 tournaments/{tournamentId}
 tournaments/{tournamentId}/registrations/{registrationId}
@@ -118,6 +128,10 @@ stateDiagram-v2
 ## Integridad y seguridad
 
 - `document` y `documentNumber` son datos personales y solo se consultan en flujos autorizados.
+- `profile_directory/document_<documento>` puede existir antes que la cuenta personal. Al crear la cuenta o registrar su documento, Cloud Functions normaliza la identidad y sincroniza los datos e inscripciones; no se debe eliminar ni usar ese ID como `users/{uid}`.
+- `linkedUid` y `linkedAt` registran qué cuenta recibió una ficha; `mergedIntoUid` y `mergedAt` registran una cuenta de origen. Son metadatos, no aprobación de rol. Solo Cloud Functions o un administrador autorizado pueden modificarlos.
+- En el plan Spark, la vinculación se ejecuta manualmente desde la herramienta administrativa. Se conserva cada documento de origen; no se elimina ni deshabilita la cuenta Auth temporal.
+- `normalizedDocument` es una clave interna de búsqueda backend. La sincronización automática copia datos de planilla, pero la asignación de roles que conceden permisos requiere aprobación administrativa; los documentos contradictorios no se vinculan.
 - `clubEmail` identifica al correo institucional del club, no al entrenador.
 - `coachEmail` identifica la cuenta de entrenador asociada a una solicitud y no debe reutilizar `clubEmail`.
 - `users` y `profile_directory` son privados; las vistas públicas consumen `public_teams`, que excluye documentos y contactos personales.

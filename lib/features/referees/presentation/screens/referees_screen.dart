@@ -10,6 +10,9 @@ import '../../../../shared/widgets/metric_tile.dart';
 
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_state.dart';
+import '../../../auth/presentation/screens/player_roster_link_screen.dart';
+import '../../domain/referee_accreditations.dart';
+import '../../domain/referee_directory.dart';
 import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 
 /// ES: Lista árbitros únicos y permite filtrar por acreditación.
@@ -62,12 +65,22 @@ class _RefereesScreenState extends State<RefereesScreen> {
         .snapshots();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Listado de árbitros')),
+      appBar: AppBar(
+        title: const Text('Listado de árbitros'),
+        actions: [
+          IconButton(
+            tooltip: 'Vincular ficha de jugador',
+            onPressed: () => context.push(
+              RouteNames.internal,
+              extra: const PlayerRosterLinkScreen(),
+            ),
+            icon: const Icon(Icons.merge_type),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => context.push(
-          RouteNames.internal,
-          extra: const NewRefereeScreen(),
-        ),
+        onPressed: () =>
+            context.push(RouteNames.internal, extra: const NewRefereeScreen()),
         icon: const Icon(Icons.add),
         label: const Text('Nuevo árbitro'),
       ),
@@ -92,21 +105,19 @@ class _RefereesScreenState extends State<RefereesScreen> {
               <String, QueryDocumentSnapshot<Map<String, dynamic>>>{};
           for (final doc in rawDocs) {
             final data = doc.data();
-            final document = (data['document'] ?? data['documentNumber'] ?? '')
-                .toString()
-                .trim();
+            final document = RefereeDirectory.normalizeDocument(
+              data['document'] ?? data['documentNumber'],
+            );
             final identity = document.isNotEmpty
                 ? 'document:$document'
                 : 'id:${doc.id}';
             final previous = uniqueByIdentity[identity];
-            if (previous == null ||
-                _profileCompleteness(data) >
-                    _profileCompleteness(previous.data())) {
+            if (previous == null || _preferAccount(doc, previous)) {
               uniqueByIdentity[identity] = doc;
             }
           }
           final docs = uniqueByIdentity.values.toList();
-          final certifications = <String>{
+          final accreditations = <String>{
             for (final doc in docs)
               (doc.data()['accreditation'] ??
                       doc.data()['nivel'] ??
@@ -135,7 +146,7 @@ class _RefereesScreenState extends State<RefereesScreen> {
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               if (index == 0) {
-                final options = ['all', ...certifications.toList()..sort()];
+                final options = ['all', ...accreditations.toList()..sort()];
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.only(bottom: 4),
@@ -202,6 +213,50 @@ int _profileCompleteness(Map<String, dynamic> data) => [
   data['accreditation'],
   data['category'],
 ].where((value) => value != null && value.toString().trim().isNotEmpty).length;
+
+bool _preferAccount(
+  DocumentSnapshot<Map<String, dynamic>> candidate,
+  DocumentSnapshot<Map<String, dynamic>> current,
+) {
+  final candidateData = candidate.data() ?? const <String, dynamic>{};
+  final currentData = current.data() ?? const <String, dynamic>{};
+  final candidateHasUid = candidateData['uid'] == candidate.id;
+  final currentHasUid = currentData['uid'] == current.id;
+  if (candidateHasUid != currentHasUid) return candidateHasUid;
+  final candidateHasCreationDate = candidateData['createdAt'] != null;
+  final currentHasCreationDate = currentData['createdAt'] != null;
+  if (candidateHasCreationDate != currentHasCreationDate) {
+    return candidateHasCreationDate;
+  }
+  final completenessDifference =
+      _profileCompleteness(candidateData) - _profileCompleteness(currentData);
+  return completenessDifference != 0
+      ? completenessDifference > 0
+      : candidate.id.compareTo(current.id) < 0;
+}
+
+Map<String, dynamic> _mergeRegistrationRecords(
+  dynamic directoryValue,
+  dynamic accountValue,
+) {
+  final merged = <String, dynamic>{};
+  for (final source in [directoryValue, accountValue]) {
+    if (source is! Map) continue;
+    for (final entry in source.entries) {
+      final key = entry.key.toString();
+      final current = merged[key];
+      if (current is Map && entry.value is Map) {
+        merged[key] = {
+          ...Map<String, dynamic>.from(current),
+          ...Map<String, dynamic>.from(entry.value as Map),
+        };
+      } else {
+        merged[key] = entry.value;
+      }
+    }
+  }
+  return merged;
+}
 
 /// ES: Convierte el identificador de acreditación en una etiqueta visible.
 /// EN: Converts an accreditation identifier into a display label.
@@ -289,7 +344,6 @@ class RefereeDetailScreen extends StatefulWidget {
 
 class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
   late String _level;
-  final List<String> _certifications = [];
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _matchesStream;
   bool _saving = false;
 
@@ -302,14 +356,6 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
         widget.data['accreditation']?.toString() ??
         widget.data['nivel']?.toString() ??
         'municipal';
-    final savedCertifications = widget.data['certifications'];
-    if (savedCertifications is List) {
-      _certifications.addAll(
-        savedCertifications
-            .map((value) => value.toString().trim())
-            .where((value) => value.isNotEmpty),
-      );
-    }
     _matchesStream = FirebaseFirestore.instance
         .collectionGroup('matches')
         .snapshots();
@@ -317,12 +363,72 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
 
   /// ES: Traduce el nivel interno a una etiqueta descriptiva.
   /// EN: Converts the internal level into a descriptive label.
-  String _label(String value) => switch (value) {
-    'municipal' => 'Municipal (básico)',
-    'departamental' => 'Departamental (intermedio)',
-    'nacional' => 'Nacional (alto)',
-    _ => value,
-  };
+  String _label(String value) => RefereeAccreditations.label(value);
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  _accountsForDocument(String normalizedDocument) async {
+    if (normalizedDocument.isEmpty) return [];
+    final users = await FirebaseFirestore.instance.collection('users').get();
+    final accounts = users.docs
+        .where(
+          (account) =>
+              !RefereeDirectory.isDirectoryProfileId(account.id) &&
+              RefereeDirectory.matchesDocument(
+                account.data(),
+                normalizedDocument,
+              ),
+        )
+        .toList();
+    accounts.sort((a, b) => _preferAccount(a, b) ? -1 : 1);
+    return accounts;
+  }
+
+  Future<List<DocumentReference<Map<String, dynamic>>>>
+  _directoryProfilesForDocument(
+    String document, {
+    bool createLegacyIfMissing = false,
+  }) async {
+    final normalizedDocument = RefereeDirectory.normalizeDocument(document);
+    if (normalizedDocument.isEmpty) return [];
+    final directory = FirebaseFirestore.instance.collection(
+      'profile_directory',
+    );
+    final results = await Future.wait([
+      directory.where('document', isEqualTo: document).get(),
+      directory.where('documentNumber', isEqualTo: document).get(),
+      directory.where('numeroDocumento', isEqualTo: document).get(),
+      directory.where('cedula', isEqualTo: document).get(),
+    ]);
+    final profiles = <String, DocumentReference<Map<String, dynamic>>>{};
+    for (final result in results) {
+      for (final profile in result.docs) {
+        if (RefereeDirectory.matchesDocument(
+          profile.data(),
+          normalizedDocument,
+        )) {
+          profiles[profile.id] = profile.reference;
+        }
+      }
+    }
+    final legacyId = 'document_${document.replaceAll('/', '_')}';
+    final legacy = await directory.doc(legacyId).get();
+    if (legacy.exists) {
+      final legacyData = legacy.data() ?? const <String, dynamic>{};
+      final hasDocument = [
+        legacyData['document'],
+        legacyData['documentNumber'],
+        legacyData['numeroDocumento'],
+        legacyData['cedula'],
+      ].any((value) => RefereeDirectory.normalizeDocument(value).isNotEmpty);
+      if (!hasDocument ||
+          RefereeDirectory.matchesDocument(legacyData, normalizedDocument)) {
+        profiles[legacyId] = legacy.reference;
+      }
+    } else if (createLegacyIfMissing) {
+      profiles[legacyId] = legacy.reference;
+    }
+    return profiles.values.toList();
+  }
 
   /// ES: Calcula el siguiente nivel de acreditación que puede añadirse.
   /// EN: Determines the next accreditation level that can be added.
@@ -334,115 +440,6 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
         return 'nacional';
       default:
         return null;
-    }
-  }
-
-  /// ES: Añade una certificación personalizada al perfil y al directorio.
-  /// EN: Adds a custom certification to the profile and directory.
-  Future<void> _addCertification() async {
-    final controller = TextEditingController();
-    final certification = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Agregar certificación'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 100,
-          decoration: const InputDecoration(
-            labelText: 'Nombre de la certificación',
-            border: OutlineInputBorder(),
-          ),
-          onSubmitted: (value) => Navigator.of(dialogContext).pop(value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Agregar'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    final value = certification?.trim();
-    if (!mounted || value == null) return;
-    if (value.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa el nombre de la certificación.')),
-      );
-      return;
-    }
-    if (_certifications.any(
-      (existing) => existing.toLowerCase() == value.toLowerCase(),
-    )) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Esa certificación ya está registrada.')),
-      );
-      return;
-    }
-
-    setState(() => _saving = true);
-    try {
-      final firestore = FirebaseFirestore.instance;
-      final userRef = firestore.collection('users').doc(widget.refereeId);
-      final userSnapshot = await userRef.get();
-      final userData = userSnapshot.data() ?? widget.data;
-      final document =
-          (userData['document'] ?? userData['documentNumber'])
-              ?.toString()
-              .trim() ??
-          '';
-      final directory = firestore.collection('profile_directory');
-      final directoryMatches = document.isEmpty
-          ? <QuerySnapshot<Map<String, dynamic>>>[]
-          : await Future.wait([
-              directory.where('document', isEqualTo: document).get(),
-              directory.where('documentNumber', isEqualTo: document).get(),
-            ]);
-      final directoryRefs = <String, DocumentReference<Map<String, dynamic>>>{
-        for (final result in directoryMatches)
-          for (final profile in result.docs) profile.id: profile.reference,
-      };
-      if (document.isNotEmpty) {
-        final directoryRef = directory.doc(
-          'document_${document.replaceAll('/', '_')}',
-        );
-        directoryRefs.putIfAbsent(directoryRef.id, () => directoryRef);
-      }
-
-      final batch = firestore.batch();
-      batch.set(userRef, {
-        'certifications': FieldValue.arrayUnion([value]),
-      }, SetOptions(merge: true));
-      for (final profileRef in directoryRefs.values) {
-        batch.set(profileRef, {
-          if (document.isNotEmpty) ...{
-            'document': document,
-            'documentNumber': document,
-            'leagueReferee': true,
-          },
-          'certifications': FieldValue.arrayUnion([value]),
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
-      await batch.commit();
-      if (!mounted) return;
-      setState(() => _certifications.add(value));
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Certificación agregada.')));
-    } on FirebaseException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('No se pudo agregar: ${error.code}')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -508,34 +505,61 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
     if (confirmed != true || !mounted) return;
 
     try {
-      final userRef = FirebaseFirestore.instance
-          .collection('users')
-          .doc(widget.refereeId);
-      final snapshot = await userRef.get();
-      final data = snapshot.data() ?? {};
-      final roles =
-          (data['roles'] as List?)
-              ?.map((role) => role.toString().trim().toLowerCase())
-              .toSet() ??
-          <String>{};
-      roles.removeAll({'arbitro', 'referee'});
-      final primaryRole = data['rol']?.toString().trim().toLowerCase();
-      final nextPrimaryRole =
-          primaryRole == 'arbitro' || primaryRole == 'referee'
-          ? (roles.contains('jugador')
-                ? 'jugador'
-                : roles.contains('entrenador')
-                ? 'entrenador'
-                : roles.firstOrNull)
-          : primaryRole;
-      await userRef.update({
-        'roles': roles.toList(),
-        'rol': nextPrimaryRole ?? FieldValue.delete(),
-        'accreditation': FieldValue.delete(),
-        'refereeId': FieldValue.delete(),
-        'refereeProfile': FieldValue.delete(),
-        'nivel': FieldValue.delete(),
-      });
+      final document =
+          [
+                widget.data['document'],
+                widget.data['documentNumber'],
+                widget.data['numeroDocumento'],
+                widget.data['cedula'],
+              ]
+              .map((value) => value?.toString().trim() ?? '')
+              .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+      final normalizedDocument = RefereeDirectory.normalizeDocument(document);
+      final accounts = await _accountsForDocument(normalizedDocument);
+      final directoryProfiles = await _directoryProfilesForDocument(document);
+      final batch = FirebaseFirestore.instance.batch();
+      for (final account in accounts) {
+        final data = account.data();
+        final roles =
+            (data['roles'] as List? ?? const [])
+                .map((role) => role.toString().trim().toLowerCase())
+                .toSet()
+              ..removeAll({'arbitro', 'referee', 'árbitro'});
+        final primaryRole = data['rol']?.toString().trim().toLowerCase();
+        final nextPrimaryRole =
+            primaryRole == 'arbitro' ||
+                primaryRole == 'referee' ||
+                primaryRole == 'árbitro'
+            ? roles.firstOrNull
+            : primaryRole;
+        batch.set(account.reference, {
+          'roles': roles.toList(),
+          'rol': nextPrimaryRole ?? FieldValue.delete(),
+          'accreditation': FieldValue.delete(),
+          'category': FieldValue.delete(),
+          'refereeId': FieldValue.delete(),
+          'refereeProfile': FieldValue.delete(),
+          'nivel': FieldValue.delete(),
+        }, SetOptions(merge: true));
+      }
+      for (final profile in directoryProfiles) {
+        final snapshot = await profile.get();
+        final data = snapshot.data() ?? const <String, dynamic>{};
+        final roles =
+            (data['roles'] as List? ?? const [])
+                .map((role) => role.toString().trim().toLowerCase())
+                .toSet()
+              ..removeAll({'arbitro', 'referee', 'árbitro'});
+        batch.set(profile, {
+          'roles': roles.toList(),
+          'leagueReferee': false,
+          'accreditation': FieldValue.delete(),
+          'category': FieldValue.delete(),
+          'nivel': FieldValue.delete(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+      await batch.commit();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -560,56 +584,123 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
     setState(() => _saving = true);
     try {
       final firestore = FirebaseFirestore.instance;
-      final userRef = firestore.collection('users').doc(widget.refereeId);
-      final userSnapshot = await userRef.get();
-      final userData = userSnapshot.data() ?? widget.data;
       final document =
-          (userData['document'] ?? userData['documentNumber'])
-              ?.toString()
-              .trim() ??
-          '';
-      final directory = firestore.collection('profile_directory');
-      final directoryMatches = document.isEmpty
-          ? <QuerySnapshot<Map<String, dynamic>>>[]
-          : await Future.wait([
-              directory.where('document', isEqualTo: document).get(),
-              directory.where('documentNumber', isEqualTo: document).get(),
-            ]);
-      final directoryRefs = <String, DocumentReference<Map<String, dynamic>>>{
-        for (final result in directoryMatches)
-          for (final profile in result.docs) profile.id: profile.reference,
-      };
-      if (document.isNotEmpty) {
-        final directoryRef = directory.doc(
-          'document_${document.replaceAll('/', '_')}',
+          [
+                widget.data['document'],
+                widget.data['documentNumber'],
+                widget.data['numeroDocumento'],
+                widget.data['cedula'],
+              ]
+              .map((value) => value?.toString().trim() ?? '')
+              .firstWhere((value) => value.isNotEmpty, orElse: () => '');
+      final normalizedDocument = RefereeDirectory.normalizeDocument(document);
+      final accounts = await _accountsForDocument(normalizedDocument);
+      final directoryRefs = await _directoryProfilesForDocument(
+        document,
+        createLegacyIfMissing: true,
+      );
+      final primaryAccount = accounts.isEmpty ? null : accounts.first;
+      final directorySnapshots = await Future.wait(
+        directoryRefs.map((profile) => profile.get()),
+      );
+      final roles = <String>{'arbitro'};
+      for (final account in accounts) {
+        final data = account.data();
+        roles.addAll(
+          (data['roles'] as List? ?? const [])
+              .map((role) => role.toString().trim().toLowerCase())
+              .where((role) => role.isNotEmpty),
         );
-        directoryRefs.putIfAbsent(directoryRef.id, () => directoryRef);
+        final primaryRole = data['rol']?.toString().trim().toLowerCase();
+        if (primaryRole != null && primaryRole.isNotEmpty) {
+          roles.add(primaryRole);
+        }
+      }
+      for (final snapshot in directorySnapshots) {
+        final data = snapshot.data() ?? const <String, dynamic>{};
+        roles.addAll(
+          (data['roles'] as List? ?? const [])
+              .map((role) => role.toString().trim().toLowerCase())
+              .where((role) => role.isNotEmpty),
+        );
+        final primaryRole = data['rol']?.toString().trim().toLowerCase();
+        if (primaryRole != null && primaryRole.isNotEmpty) {
+          roles.add(primaryRole);
+        }
       }
 
       final batch = firestore.batch();
-      batch.set(userRef, {
-        'accreditation': _level,
-        'category': _level,
-        'nivel': _level,
-      }, SetOptions(merge: true));
-      for (final profileRef in directoryRefs.values) {
+      for (final account in accounts) {
+        final accountData = account.data();
+        final coachRegistrations = _mergeRegistrationRecords(
+          directorySnapshots.fold<Map<String, dynamic>>({}, (
+            combined,
+            snapshot,
+          ) {
+            final registrations = snapshot.data()?['coachRegistrations'];
+            if (registrations is Map) {
+              combined.addAll(Map<String, dynamic>.from(registrations));
+            }
+            return combined;
+          }),
+          accountData['coachRegistrations'],
+        );
+        final playerRegistrations = _mergeRegistrationRecords(
+          directorySnapshots.fold<Map<String, dynamic>>({}, (
+            combined,
+            snapshot,
+          ) {
+            final registrations = snapshot.data()?['playerRegistrations'];
+            if (registrations is Map) {
+              combined.addAll(Map<String, dynamic>.from(registrations));
+            }
+            return combined;
+          }),
+          accountData['playerRegistrations'],
+        );
+        batch.set(account.reference, {
+          'uid': account.id,
+          'roles': roles.toList(),
+          'rol': FieldValue.delete(),
+          'accreditation': _level,
+          'category': _level,
+          'certifications': FieldValue.delete(),
+          'experience': FieldValue.delete(),
+          'specialty': FieldValue.delete(),
+          if (coachRegistrations.isNotEmpty)
+            'coachRegistrations': coachRegistrations,
+          if (playerRegistrations.isNotEmpty)
+            'playerRegistrations': playerRegistrations,
+        }, SetOptions(merge: true));
+      }
+      for (final profileRef in directoryRefs) {
         batch.set(profileRef, {
           if (document.isNotEmpty) ...{
             'document': document,
             'documentNumber': document,
             'leagueReferee': true,
           },
+          'roles': roles.toList(),
+          if (primaryAccount != null) 'approvedUid': primaryAccount.id,
           'accreditation': _level,
           'category': _level,
-          'nivel': _level,
+          'certifications': FieldValue.delete(),
+          'experience': FieldValue.delete(),
+          'specialty': FieldValue.delete(),
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }
       await batch.commit();
       if (mounted)
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Nivel actualizado.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              accounts.isEmpty
+                  ? 'Acreditación actualizada en la ficha de liga.'
+                  : 'Acreditación actualizada en ${accounts.length} cuenta(s) existentes.',
+            ),
+          ),
+        );
     } on FirebaseException catch (error) {
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
@@ -620,8 +711,8 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
     }
   }
 
-  /// ES: Muestra contacto, certificaciones y acciones administrativas.
-  /// EN: Displays contact details, certifications, and admin actions.
+  /// ES: Muestra contacto, acreditaciones y acciones administrativas.
+  /// EN: Displays contact details, accreditations, and admin actions.
   @override
   Widget build(BuildContext context) {
     final name =
@@ -655,34 +746,7 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
           (role) => role == 'admin' || role == 'admin_liga',
         );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Perfil del árbitro'),
-        actions: [
-          if (isAdmin && document != 'No registrado')
-            IconButton(
-              tooltip: 'Editar información',
-              onPressed: _saving
-                  ? null
-                  : () async {
-                      final saved = await context.push<bool>(
-                        RouteNames.internal,
-                        extra: NewRefereeScreen(
-                          initialDocument: document,
-                          initialUserId: widget.refereeId,
-                        ),
-                      );
-                      if (saved == true && context.mounted) context.pop();
-                    },
-              icon: const Icon(Icons.edit_outlined),
-            ),
-          if (isAdmin)
-            IconButton(
-              tooltip: 'Eliminar rol de árbitro',
-              onPressed: _saving ? null : _removeRefereeRole,
-              icon: const Icon(Icons.delete_outline),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('Perfil del árbitro')),
       bottomNavigationBar: AppBottomNavigationBar(
         selectedIndex: 1,
         isAuthenticated: authState is AuthAuthenticated,
@@ -821,61 +885,14 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Certificaciones',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Agregar certificación',
-                    onPressed: _saving ? null : _addCertification,
-                    icon: const Icon(Icons.add_circle_outline),
-                  ),
-                  if (_nextLevel != null)
-                    IconButton(
-                      tooltip: 'Habilitar ${_label(_nextLevel!)}',
-                      onPressed: _saving ? null : _selectNextLevel,
-                      icon: const Icon(Icons.add_circle_outline),
-                    ),
-                ],
-              ),
-              Card(
-                margin: EdgeInsets.zero,
-                child: ListTile(
-                  dense: true,
-                  title: Text('Acreditación ${_label(_level)}'),
-                  trailing: Text(
-                    'Vigente',
-                    style: TextStyle(
-                      color: Colors.green.shade400,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-              for (final certification in _certifications)
+              const SectionHeader('Acreditaciones'),
+              for (final accreditation
+                  in RefereeAccreditations.fromHighestLevel(_level).reversed)
                 Card(
-                  margin: const EdgeInsets.only(top: 6),
+                  margin: EdgeInsets.zero,
                   child: ListTile(
                     dense: true,
-                    title: Text(certification),
-                    trailing: const Icon(
-                      Icons.verified_outlined,
-                      color: Colors.green,
-                    ),
-                  ),
-                ),
-              if (_level == 'departamental' || _level == 'nacional')
-                Card(
-                  margin: const EdgeInsets.only(top: 6),
-                  child: ListTile(
-                    dense: true,
-                    title: const Text('Acreditación Municipal (básico)'),
+                    title: Text('Acreditación $accreditation'),
                     trailing: Text(
                       'Vigente',
                       style: TextStyle(
@@ -885,23 +902,45 @@ class _RefereeDetailScreenState extends State<RefereeDetailScreen> {
                     ),
                   ),
                 ),
-              if (_level == 'nacional')
-                Card(
-                  margin: const EdgeInsets.only(top: 6),
-                  child: ListTile(
-                    dense: true,
-                    title: const Text(
-                      'Acreditación Departamental (intermedio)',
-                    ),
-                    trailing: Text(
-                      'Vigente',
-                      style: TextStyle(
-                        color: Colors.green.shade400,
-                        fontWeight: FontWeight.w600,
+              if (isAdmin) ...[
+                const SizedBox(height: 24),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (_nextLevel != null)
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _selectNextLevel,
+                        icon: const Icon(Icons.add_circle_outline),
+                        label: Text('Habilitar ${_label(_nextLevel!)}'),
                       ),
+                    if (document != 'No registrado')
+                      OutlinedButton.icon(
+                        onPressed: _saving
+                            ? null
+                            : () async {
+                                final saved = await context.push<bool>(
+                                  RouteNames.internal,
+                                  extra: NewRefereeScreen(
+                                    initialDocument: document,
+                                    initialUserId: widget.refereeId,
+                                  ),
+                                );
+                                if (saved == true && context.mounted) {
+                                  context.pop();
+                                }
+                              },
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('Editar información'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _removeRefereeRole,
+                      icon: const Icon(Icons.delete_outline),
+                      label: const Text('Eliminar rol'),
                     ),
-                  ),
+                  ],
                 ),
+              ],
             ],
           );
         },
@@ -1124,6 +1163,66 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
     super.dispose();
   }
 
+  String _registrationValue(dynamic registrations, String field) {
+    if (registrations is! Map) return '';
+    for (final record in registrations.values) {
+      if (record is! Map) continue;
+      final value = record[field]?.toString().trim() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    return '';
+  }
+
+  String _firstNonEmpty(Iterable<dynamic> values) {
+    for (final value in values) {
+      final text = value?.toString().trim() ?? '';
+      if (text.isNotEmpty) return text;
+    }
+    return '';
+  }
+
+  Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
+  _findAccountsWithNormalizedDocument(
+    CollectionReference<Map<String, dynamic>> users,
+    String normalizedDocument,
+  ) async {
+    if (normalizedDocument.isEmpty) return [];
+    final accounts = await users.get();
+    return accounts.docs
+        .where(
+          (account) =>
+              !RefereeDirectory.isDirectoryProfileId(account.id) &&
+              RefereeDirectory.matchesDocument(
+                account.data(),
+                normalizedDocument,
+              ),
+        )
+        .toList();
+  }
+
+  DocumentSnapshot<Map<String, dynamic>>? _preferredAccount(
+    Iterable<DocumentSnapshot<Map<String, dynamic>>> accounts,
+  ) {
+    final candidates =
+        accounts
+            .where(
+              (account) => !RefereeDirectory.isDirectoryProfileId(account.id),
+            )
+            .toList()
+          ..sort((a, b) {
+            if (_preferAccount(a, b)) return -1;
+            if (_preferAccount(b, a)) return 1;
+            return 0;
+          });
+    final preferredUserId = widget.initialUserId;
+    if (preferredUserId != null) {
+      for (final account in candidates) {
+        if (account.id == preferredUserId) return account;
+      }
+    }
+    return candidates.firstOrNull;
+  }
+
   /// ES: Busca perfiles por documento y precarga sus datos si existen.
   /// EN: Searches profiles by identity document and loads any matching data.
   Future<void> _findByDocument() async {
@@ -1133,7 +1232,9 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
     try {
       final firestore = FirebaseFirestore.instance;
       final preferredUserId = widget.initialUserId;
-      if (preferredUserId != null && preferredUserId.isNotEmpty) {
+      if (preferredUserId != null &&
+          preferredUserId.isNotEmpty &&
+          !RefereeDirectory.isDirectoryProfileId(preferredUserId)) {
         final preferred = await firestore
             .collection('users')
             .doc(preferredUserId)
@@ -1143,7 +1244,9 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
                     preferred.data()?['documentNumber'])
                 ?.toString()
                 .trim();
-        if (preferred.exists && preferredDocument == document) {
+        if (preferred.exists &&
+            RefereeDirectory.normalizeDocument(preferredDocument) ==
+                RefereeDirectory.normalizeDocument(document)) {
           setState(() {
             _searched = true;
             _userRef = preferred.reference;
@@ -1182,27 +1285,21 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
       final accountMatches =
           <String, QueryDocumentSnapshot<Map<String, dynamic>>>{
             for (final result in userResults)
-              for (final account in result.docs) account.id: account,
+              for (final account in result.docs)
+                if (!RefereeDirectory.isDirectoryProfileId(account.id) &&
+                    RefereeDirectory.matchesDocument(
+                      account.data(),
+                      RefereeDirectory.normalizeDocument(document),
+                    ))
+                  account.id: account,
           };
       if (!mounted) return;
-      if (accountMatches.length > 1) {
-        setState(() {
-          _searched = false;
-          _userRef = null;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Hay varias cuentas con este documento. Resuelve la duplicidad antes de aprobar la vinculación.',
-            ),
-          ),
-        );
-        return;
-      }
 
       DocumentSnapshot<Map<String, dynamic>>? match;
       if (accountMatches.length == 1) {
         match = accountMatches.values.single;
+      } else if (accountMatches.length > 1) {
+        match = _preferredAccount(accountMatches.values);
       } else {
         final directory = firestore.collection('profile_directory');
         final directoryResults = await Future.wait([
@@ -1222,7 +1319,22 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
             .doc('document_${document.replaceAll('/', '_')}')
             .get();
         if (legacy.exists) directoryMatches[legacy.id] = legacy;
-        match = directoryMatches['document_${document.replaceAll('/', '_')}'];
+        if (directoryMatches.isNotEmpty) {
+          final normalizedMatches = await _findAccountsWithNormalizedDocument(
+            users,
+            RefereeDirectory.normalizeDocument(document),
+          );
+          for (final account in normalizedMatches) {
+            accountMatches[account.id] = account;
+          }
+          if (!mounted) return;
+          if (accountMatches.length > 1) {
+            match = _preferredAccount(accountMatches.values);
+          } else if (accountMatches.length == 1) {
+            match = accountMatches.values.single;
+          }
+        }
+        match ??= directoryMatches['document_${document.replaceAll('/', '_')}'];
         if (match == null && directoryMatches.isNotEmpty) {
           match = directoryMatches.values.first;
         }
@@ -1282,6 +1394,9 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
         'profile_directory',
       );
       final documentNumber = _document.text.trim();
+      final normalizedDocument = RefereeDirectory.normalizeDocument(
+        documentNumber,
+      );
       final email = _email.text.trim().toLowerCase();
       final userMatches = await Future.wait([
         users.where('document', isEqualTo: documentNumber).get(),
@@ -1289,52 +1404,86 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
       ]);
       final matchedDocs = <String, DocumentSnapshot<Map<String, dynamic>>>{
         for (final result in userMatches)
-          for (final doc in result.docs) doc.id: doc,
+          for (final doc in result.docs)
+            if (!RefereeDirectory.isDirectoryProfileId(doc.id) &&
+                RefereeDirectory.matchesDocument(
+                  doc.data(),
+                  normalizedDocument,
+                ))
+              doc.id: doc,
       };
-      if (_userRef != null && _userRef!.parent.id == 'users') {
+      if (_userRef != null &&
+          _userRef!.parent.id == 'users' &&
+          !RefereeDirectory.isDirectoryProfileId(_userRef!.id)) {
         final current = await _userRef!.get();
         if (current.exists) {
           matchedDocs[current.id] = current;
         }
       }
-      DocumentSnapshot<Map<String, dynamic>>? accountToUpdate;
-      if (_userRef != null && _userRef!.parent.id == 'users') {
-        accountToUpdate = matchedDocs[_userRef!.id];
-      }
-      if (accountToUpdate == null && matchedDocs.length == 1) {
-        accountToUpdate = matchedDocs.values.single;
-      } else if (accountToUpdate == null && matchedDocs.length > 1) {
-        throw StateError(
-          'Hay varias cuentas con este documento. Selecciona la cuenta correcta antes de aprobar la vinculación.',
-        );
-      }
-      if (accountToUpdate != null) {
-        final existingData = accountToUpdate.data() ?? <String, dynamic>{};
-        final existingDocument =
-            (existingData['document'] ?? existingData['documentNumber'])
-                ?.toString()
-                .trim() ??
-            '';
-        if (existingDocument.isNotEmpty && existingDocument != documentNumber) {
-          throw StateError(
-            'La cuenta seleccionada tiene registrado otro documento.',
-          );
-        }
-      }
-      final directoryMatches = await Future.wait([
+
+      final directoryQueries = await Future.wait([
         directory.where('document', isEqualTo: documentNumber).get(),
         directory.where('documentNumber', isEqualTo: documentNumber).get(),
         directory.where('numeroDocumento', isEqualTo: documentNumber).get(),
         directory.where('cedula', isEqualTo: documentNumber).get(),
       ]);
       final matchedProfiles = <String, DocumentSnapshot<Map<String, dynamic>>>{
-        for (final result in directoryMatches)
+        for (final result in directoryQueries)
           for (final profile in result.docs) profile.id: profile,
       };
+      final legacyProfile = await directory
+          .doc('document_${documentNumber.replaceAll('/', '_')}')
+          .get();
+      if (legacyProfile.exists) {
+        final legacyData = legacyProfile.data() ?? const <String, dynamic>{};
+        final hasDocumentFields = [
+          legacyData['document'],
+          legacyData['documentNumber'],
+          legacyData['numeroDocumento'],
+          legacyData['cedula'],
+        ].any((value) => RefereeDirectory.normalizeDocument(value).isNotEmpty);
+        if (hasDocumentFields &&
+            !RefereeDirectory.matchesDocument(legacyData, normalizedDocument)) {
+          throw StateError(
+            'El índice de esta ficha ya pertenece a otro documento. No se modificó ningún perfil.',
+          );
+        }
+      }
+      if (legacyProfile.exists) {
+        matchedProfiles[legacyProfile.id] = legacyProfile;
+      }
+      if (matchedProfiles.isNotEmpty) {
+        for (final account in await _findAccountsWithNormalizedDocument(
+          users,
+          normalizedDocument,
+        )) {
+          matchedDocs[account.id] = account;
+        }
+      }
       final existingDirectory = <String, dynamic>{};
       final existingProfileRoles = <String>{};
+      final linkedUserIds = <String>{};
+      final approvedUserIds = <String>{};
       for (final profile in matchedProfiles.values) {
         final data = profile.data() ?? <String, dynamic>{};
+        final hasDocumentFields = [
+          data['document'],
+          data['documentNumber'],
+          data['numeroDocumento'],
+          data['cedula'],
+        ].any((value) => RefereeDirectory.normalizeDocument(value).isNotEmpty);
+        if (hasDocumentFields &&
+            !RefereeDirectory.matchesDocument(data, normalizedDocument)) {
+          continue;
+        }
+        if (!hasDocumentFields &&
+            (!profile.id.startsWith('document_') ||
+                RefereeDirectory.normalizeDocument(
+                      profile.id.substring('document_'.length),
+                    ) !=
+                    normalizedDocument)) {
+          continue;
+        }
         existingDirectory.addAll(data);
         existingProfileRoles.addAll(
           (data['roles'] as List? ?? const [])
@@ -1345,52 +1494,177 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
         if (legacyProfileRole != null && legacyProfileRole.isNotEmpty) {
           existingProfileRoles.add(legacyProfileRole);
         }
+
+        final approvedUid = data['approvedUid']?.toString().trim() ?? '';
+        if (approvedUid.isNotEmpty) {
+          linkedUserIds.add(approvedUid);
+          approvedUserIds.add(approvedUid);
+        }
+        for (final field in ['uid', 'userId']) {
+          final uid = data[field]?.toString().trim() ?? '';
+          if (uid.isNotEmpty) linkedUserIds.add(uid);
+        }
+        if (!profile.id.startsWith('document_')) {
+          linkedUserIds.add(profile.id);
+        }
+      }
+
+      for (final uid in linkedUserIds) {
+        if (RefereeDirectory.isDirectoryProfileId(uid)) continue;
+        if (matchedDocs.containsKey(uid)) continue;
+        final linkedAccount = await users.doc(uid).get();
+        if (linkedAccount.exists &&
+            (RefereeDirectory.matchesDocument(
+                  linkedAccount.data() ?? const {},
+                  normalizedDocument,
+                ) ||
+                (approvedUserIds.contains(uid) &&
+                    RefereeDirectory.normalizeDocument(
+                      linkedAccount.data()?['document'] ??
+                          linkedAccount.data()?['documentNumber'] ??
+                          linkedAccount.data()?['numeroDocumento'] ??
+                          linkedAccount.data()?['cedula'],
+                    ).isEmpty))) {
+          matchedDocs[uid] = linkedAccount;
+        }
+      }
+
+      final accountCandidates = matchedDocs.values.where((account) {
+        if (RefereeDirectory.isDirectoryProfileId(account.id)) return false;
+        final data = account.data() ?? const <String, dynamic>{};
+        return RefereeDirectory.matchesDocument(data, normalizedDocument) ||
+            (approvedUserIds.contains(account.id) &&
+                RefereeDirectory.normalizeDocument(
+                  data['document'] ??
+                      data['documentNumber'] ??
+                      data['numeroDocumento'] ??
+                      data['cedula'],
+                ).isEmpty);
+      }).toList();
+      DocumentSnapshot<Map<String, dynamic>>? accountToUpdate;
+      if (_userRef != null && _userRef!.parent.id == 'users') {
+        accountToUpdate = accountCandidates
+            .where((account) => account.id == _userRef!.id)
+            .firstOrNull;
+      }
+      accountToUpdate ??= _preferredAccount(accountCandidates);
+      if (accountToUpdate != null) {
+        final existingData = accountToUpdate.data() ?? <String, dynamic>{};
+        final existingDocument = RefereeDirectory.normalizeDocument(
+          existingData['document'] ??
+              existingData['documentNumber'] ??
+              existingData['numeroDocumento'] ??
+              existingData['cedula'],
+        );
+        if (existingDocument.isNotEmpty &&
+            existingDocument != normalizedDocument) {
+          throw StateError(
+            'La cuenta seleccionada tiene registrado otro documento.',
+          );
+        }
+        if (existingDocument.isEmpty &&
+            !approvedUserIds.contains(accountToUpdate.id)) {
+          throw StateError(
+            'No se pudo confirmar el documento de la cuenta vinculada.',
+          );
+        }
       }
       existingProfileRoles.add('arbitro');
 
       final batch = FirebaseFirestore.instance.batch();
       if (accountToUpdate != null) {
-        final doc = accountToUpdate;
-        final existingData = doc.data() ?? <String, dynamic>{};
-        final roles =
-            (existingData['roles'] as List?)
-                ?.map((role) => role.toString().trim().toLowerCase())
-                .where((role) => role.isNotEmpty)
-                .toSet() ??
-            <String>{};
-        final primaryRole = existingData['rol']
-            ?.toString()
-            .trim()
-            .toLowerCase();
-        if (primaryRole != null && primaryRole.isNotEmpty)
-          roles.add(primaryRole);
+        final roles = <String>{};
+        for (final account in accountCandidates) {
+          final data = account.data() ?? const <String, dynamic>{};
+          roles.addAll(
+            (data['roles'] as List? ?? const [])
+                .map((role) => role.toString().trim().toLowerCase())
+                .where((role) => role.isNotEmpty),
+          );
+          final primaryRole = data['rol']?.toString().trim().toLowerCase();
+          if (primaryRole != null && primaryRole.isNotEmpty) {
+            roles.add(primaryRole);
+          }
+        }
         roles.addAll(existingProfileRoles);
         roles.add('arbitro');
-        batch.set(doc.reference, {
-          'uid': existingData['uid'] ?? doc.id,
-          'rol': FieldValue.delete(),
-          'displayName': _name.text.trim().isNotEmpty
-              ? _name.text.trim()
-              : (existingData['displayName'] ?? ''),
-          'email': email.isNotEmpty ? email : existingData['email'] ?? '',
-          'phone': _phone.text.trim().isNotEmpty
-              ? _phone.text.trim()
-              : existingData['phone'] ?? '',
-          'document': documentNumber,
-          'documentNumber': documentNumber,
-          'category': _accreditation,
-          'accreditation': _accreditation,
-          'roles': roles.toList(),
-          if (existingDirectory['certifications'] is List)
-            'certifications': FieldValue.arrayUnion(
-              List<dynamic>.from(existingDirectory['certifications'] as List),
+        existingProfileRoles.addAll(roles);
+        final directoryTeamName =
+            existingDirectory['teamName']?.toString().trim().isNotEmpty == true
+            ? existingDirectory['teamName'].toString().trim()
+            : _registrationValue(
+                existingDirectory['coachRegistrations'],
+                'teamName',
+              );
+        final directoryClubName =
+            existingDirectory['clubName']?.toString().trim().isNotEmpty == true
+            ? existingDirectory['clubName'].toString().trim()
+            : _registrationValue(
+                existingDirectory['coachRegistrations'],
+                'clubName',
+              );
+        for (final account in accountCandidates) {
+          final existingData = account.data() ?? const <String, dynamic>{};
+          final coachRegistrations = _mergeRegistrationRecords(
+            existingDirectory['coachRegistrations'],
+            existingData['coachRegistrations'],
+          );
+          final playerRegistrations = _mergeRegistrationRecords(
+            existingDirectory['playerRegistrations'],
+            existingData['playerRegistrations'],
+          );
+          final directoryShirtNumber = _firstNonEmpty([
+            existingDirectory['shirtNumber'],
+            _registrationValue(
+              existingDirectory['playerRegistrations'],
+              'shirtNumber',
             ),
-          if (existingDirectory['experience'] != null)
-            'experience': existingDirectory['experience'],
-          if (existingDirectory['specialty'] != null)
-            'specialty': existingDirectory['specialty'],
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
+          ]);
+          final directoryPosition = _firstNonEmpty([
+            existingDirectory['position'],
+            _registrationValue(
+              existingDirectory['playerRegistrations'],
+              'position',
+            ),
+          ]);
+          batch.set(account.reference, {
+            'uid': account.id,
+            'rol': FieldValue.delete(),
+            'displayName': _name.text.trim().isNotEmpty
+                ? _name.text.trim()
+                : (existingData['displayName'] ?? ''),
+            'email': email.isNotEmpty ? email : existingData['email'] ?? '',
+            'phone': _phone.text.trim().isNotEmpty
+                ? _phone.text.trim()
+                : existingData['phone'] ?? '',
+            'document': documentNumber,
+            'documentNumber': documentNumber,
+            'category': _accreditation,
+            'accreditation': _accreditation,
+            'certifications': FieldValue.delete(),
+            'experience': FieldValue.delete(),
+            'specialty': FieldValue.delete(),
+            'roles': roles.toList(),
+            if (coachRegistrations.isNotEmpty)
+              'coachRegistrations': coachRegistrations,
+            if (playerRegistrations.isNotEmpty)
+              'playerRegistrations': playerRegistrations,
+            if (existingData['shirtNumber'] == null &&
+                directoryShirtNumber.isNotEmpty)
+              'shirtNumber':
+                  int.tryParse(directoryShirtNumber) ?? directoryShirtNumber,
+            if ((existingData['position']?.toString().trim().isEmpty ?? true) &&
+                directoryPosition.isNotEmpty)
+              'position': directoryPosition,
+            if ((existingData['teamName']?.toString().trim().isEmpty ?? true) &&
+                directoryTeamName.isNotEmpty)
+              'teamName': directoryTeamName,
+            if ((existingData['clubName']?.toString().trim().isEmpty ?? true) &&
+                directoryClubName.isNotEmpty)
+              'clubName': directoryClubName,
+            'updatedAt': FieldValue.serverTimestamp(),
+          }, SetOptions(merge: true));
+        }
       }
       final directoryRef = directory.doc(
         'document_${documentNumber.replaceAll('/', '_')}',
@@ -1409,14 +1683,11 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
               : existingDirectory['phone'],
         'category': _accreditation,
         'accreditation': _accreditation,
+        'certifications': FieldValue.delete(),
+        'experience': FieldValue.delete(),
+        'specialty': FieldValue.delete(),
         'roles': existingProfileRoles.toList(),
         'leagueReferee': true,
-        if (existingDirectory['certifications'] is List)
-          'certifications': existingDirectory['certifications'],
-        if (existingDirectory['experience'] != null)
-          'experience': existingDirectory['experience'],
-        if (existingDirectory['specialty'] != null)
-          'specialty': existingDirectory['specialty'],
         if (accountToUpdate != null)
           'approvedUid': accountToUpdate.id
         else
@@ -1424,6 +1695,26 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
       await batch.commit();
+      if (accountToUpdate != null) {
+        final verifiedAccount = await users
+            .doc(accountToUpdate.id)
+            .get(const GetOptions(source: Source.server));
+        final verifiedData = verifiedAccount.data() ?? <String, dynamic>{};
+        final verifiedRoles = (verifiedData['roles'] as List? ?? const [])
+            .map((role) => role.toString().trim().toLowerCase())
+            .toSet();
+        final savedAccreditation =
+            verifiedData['accreditation']?.toString().trim() ?? '';
+        final verifiedAccreditation = savedAccreditation.isNotEmpty
+            ? savedAccreditation
+            : verifiedData['category']?.toString().trim() ?? '';
+        if (!verifiedRoles.contains('arbitro') ||
+            verifiedAccreditation != _accreditation) {
+          throw StateError(
+            'Firestore no confirmó la actualización de la ficha en la cuenta vinculada.',
+          );
+        }
+      }
       if (mounted) Navigator.pop(context, true);
     } on FirebaseException catch (error) {
       if (mounted) {
@@ -1446,12 +1737,7 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
 
   /// ES: Convierte el nivel de acreditación en su etiqueta legible.
   /// EN: Converts an accreditation level into its readable label.
-  String _levelLabel(String level) => switch (level) {
-    'municipal' => 'Municipal (básico)',
-    'departamental' => 'Departamental (intermedio)',
-    'nacional' => 'Nacional (alto)',
-    _ => level,
-  };
+  String _levelLabel(String level) => RefereeAccreditations.label(level);
 
   /// ES: Construye los campos de búsqueda, perfil y acreditación.
   /// EN: Builds the search, profile, and accreditation form fields.
@@ -1470,9 +1756,19 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
         children: [
           TextFormField(
             controller: _document,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Número de documento',
-              suffixIcon: Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: _loading ? null : _findByDocument,
+                tooltip: 'Buscar usuario',
+                icon: _loading
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.search),
+              ),
               border: OutlineInputBorder(),
             ),
             keyboardType: TextInputType.number,
@@ -1481,12 +1777,6 @@ class _NewRefereeScreenState extends State<NewRefereeScreen> {
             validator: (value) => value == null || value.trim().isEmpty
                 ? 'Ingresa el documento'
                 : null,
-          ),
-          const SizedBox(height: 12),
-          FilledButton.icon(
-            onPressed: _loading ? null : _findByDocument,
-            icon: const Icon(Icons.search),
-            label: const Text('Buscar usuario'),
           ),
           const SizedBox(height: 20),
           TextFormField(

@@ -34,6 +34,28 @@ class RefereeDirectory {
 
   RefereeDirectory._(this.options);
 
+  static String normalizeDocument(dynamic value) => (value?.toString() ?? '')
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+  static bool isDirectoryProfileId(String id) => id.startsWith('document_');
+
+  static bool matchesDocument(
+    Map<String, dynamic> data,
+    String normalizedDocument,
+  ) {
+    final documents = [
+      data['document'],
+      data['documentNumber'],
+      data['numeroDocumento'],
+      data['cedula'],
+    ].map(normalizeDocument).where((document) => document.isNotEmpty).toSet();
+    return documents.isNotEmpty &&
+        documents.length == 1 &&
+        documents.single == normalizedDocument;
+  }
+
   /// ES: Construye el directorio agrupando documentos que comparten identidad.
   /// EN: Builds the directory by grouping documents that share an identity.
   factory RefereeDirectory.fromDocs(
@@ -154,8 +176,8 @@ class RefereeDirectory {
         'numeroDocumento',
         'cedula',
       ])
-        if (data[field]?.toString().trim().isNotEmpty == true)
-          'document:${data[field].toString().trim()}',
+        if (normalizeDocument(data[field]).isNotEmpty)
+          'document:${normalizeDocument(data[field])}',
     };
   }
 

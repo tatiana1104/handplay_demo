@@ -103,6 +103,9 @@ service cloud.firestore {
           && request.resource.data.roles.hasOnly([
             'jugador', 'entrenador', 'arbitro', 'club', 'publico'
           ])
+          && !request.resource.data.keys().hasAny([
+            'mergedIntoUid', 'mergedAt'
+          ])
           && (!request.resource.data.keys().hasAny([
             'clubId', 'clubName', 'clubEmail',
             'representativeName', 'representativeDocument', 'representativeEmail',
@@ -118,6 +121,7 @@ service cloud.firestore {
           && request.resource.data.roles.size() > 0
           && request.resource.data.roles == resource.data.get('roles', [])
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+            'mergedIntoUid', 'mergedAt',
             'clubId', 'clubName', 'clubEmail',
             'representativeName', 'representativeDocument', 'representativeEmail',
             'coachName', 'coachDocument', 'coachEmail',
@@ -153,12 +157,16 @@ service cloud.firestore {
       allow create: if isAdmin()
         || (isSelf(profileId)
           && request.resource.data.get('uid', request.auth.uid) == request.auth.uid
-          && !request.resource.data.keys().hasAny(['approvedUid']));
+          && !request.resource.data.keys().hasAny([
+            'approvedUid',
+            'linkedUid',
+            'linkedAt',
+          ]));
       allow update: if isAdmin()
         || (isSelf(profileId)
           && request.resource.data.get('uid', request.auth.uid) == request.auth.uid
           && !request.resource.data.diff(resource.data).affectedKeys()
-            .hasAny(['approvedUid']));
+            .hasAny(['approvedUid', 'linkedUid', 'linkedAt']));
       allow delete: if isSelf(profileId) || isAdmin();
     }
 

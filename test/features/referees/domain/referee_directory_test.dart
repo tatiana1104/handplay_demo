@@ -3,6 +3,61 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:handplay_demo/features/referees/domain/referee_directory.dart';
 
 void main() {
+  test('matches identity documents regardless of punctuation or case', () {
+    final directory = RefereeDirectory.fromProfiles([
+      (id: 'account', isUserAccount: true, data: {'document': '1.234-AB'}),
+      (
+        id: 'league-profile',
+        isUserAccount: false,
+        data: {'documentNumber': '1234 ab', 'leagueReferee': true},
+      ),
+    ]);
+
+    expect(directory.options, hasLength(1));
+    expect(directory.options.single.accountIds, contains('account'));
+    expect(
+      directory.options.single.aliasIds,
+      containsAll(['account', 'league-profile']),
+    );
+  });
+
+  test('does not match an account with contradictory document fields', () {
+    expect(
+      RefereeDirectory.matchesDocument({
+        'document': '12345',
+        'documentNumber': '67890',
+      }, '12345'),
+      isFalse,
+    );
+    expect(RefereeDirectory.isDirectoryProfileId('document_12345'), isTrue);
+    expect(RefereeDirectory.isDirectoryProfileId('auth-user-uid'), isFalse);
+  });
+
+  test('keeps roster directory profiles when linking an existing account', () {
+    final directory = RefereeDirectory.fromProfiles([
+      (
+        id: 'auth-user-uid',
+        isUserAccount: true,
+        data: {'uid': 'auth-user-uid', 'document': '12345'},
+      ),
+      (
+        id: 'document_12345',
+        isUserAccount: false,
+        data: {
+          'document': '12345',
+          'roles': ['jugador', 'entrenador', 'arbitro'],
+          'playerRegistrations': {
+            'tournament-registration': {'shirtNumber': '8'},
+          },
+        },
+      ),
+    ]);
+
+    expect(directory.options, hasLength(1));
+    expect(directory.options.single.accountIds, contains('auth-user-uid'));
+    expect(directory.options.single.aliasIds, contains('document_12345'));
+  });
+
   test('links a referee directory profile to a coach login account', () {
     final directory = RefereeDirectory.fromProfiles([
       (

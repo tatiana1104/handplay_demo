@@ -310,6 +310,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               labelText: 'Número de documento',
                             ),
                           ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Si ya apareces en una planilla de torneo, un administrador podrá vincular esos datos a tu cuenta usando este documento. Si aún no tienes ficha, podrás completar tu perfil después.',
+                            style: TextStyle(
+                              color: colors.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(height: 18),
                           TextField(
                             controller: _email,

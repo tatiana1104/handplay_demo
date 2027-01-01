@@ -10,6 +10,7 @@ import '../../domain/entities/app_user.dart';
 import '../../../../shared/widgets/app_bottom_navigation_bar.dart';
 import '../../../../shared/widgets/profile_information_section.dart';
 import '../../../../core/routing/route_names.dart';
+import '../../../referees/domain/referee_accreditations.dart';
 import 'profile_completion_screen.dart';
 import '../widgets/club_account_profile_section.dart';
 
@@ -62,10 +63,10 @@ class ProfileScreen extends StatelessWidget {
           .snapshots(),
       builder: (context, snapshot) {
         final profile = snapshot.data?.data() ?? const <String, dynamic>{};
-        final documentNumber =
-            profile['document']?.toString() ??
-            profile['documentNumber']?.toString() ??
-            'No registrado';
+        final documentNumber = _firstNonEmpty([
+          profile['document'],
+          profile['documentNumber'],
+        ]);
         final roles = <String>{
           ...user.roles.map((value) => value.trim().toLowerCase()),
           ...((profile['roles'] as List?) ?? const [])
@@ -84,17 +85,17 @@ class ProfileScreen extends StatelessWidget {
         final normalizedRoles = roles
             .map((item) => item.trim().toLowerCase())
             .toSet();
-        final currentDisplayName =
-            profile['displayName']?.toString() ?? displayName;
-        final currentEmail = profile['email']?.toString() ?? email;
-        final refereeProfile = <String, dynamic>{
-          ...profile,
-          'document':
-              profile['document'] ??
-              profile['documentNumber'] ??
-              documentNumber,
-          'email': profile['email'] ?? currentEmail,
-        };
+        final currentDisplayName = _firstNonEmpty([
+          profile['displayName'],
+          profile['nombre'],
+          displayName,
+        ]);
+        final currentEmail = _firstNonEmpty([
+          profile['email'],
+          profile['correo'],
+          email,
+        ]);
+        final phone = _firstNonEmpty([profile['phone'], profile['telefono']]);
         final role =
             normalizedRoles.contains('jugador') ||
                 normalizedRoles.contains('player')
@@ -127,12 +128,21 @@ class ProfileScreen extends StatelessWidget {
             normalizedRoles.contains('público');
         final isClubOnly =
             hasRole('club') && normalizedRoles.every((item) => item == 'club');
-        final hasDocument =
-            profile['documentNumber']?.toString().trim().isNotEmpty == true;
+        final hasDocument = _firstNonEmpty([
+          profile['documentNumber'],
+          profile['document'],
+        ]).isNotEmpty;
+        final registeredShirtNumber = _firstNonEmpty([
+          profile['shirtNumber'],
+          _registrationValue(profile, 'playerRegistrations', 'shirtNumber'),
+        ]);
+        final registeredPosition = _firstNonEmpty([
+          profile['position'],
+          _registrationValue(profile, 'playerRegistrations', 'position'),
+        ]);
         final hasPlayerData =
-            profile['shirtNumber'] != null &&
-            int.tryParse(profile['shirtNumber'].toString()) != null &&
-            profile['position']?.toString().trim().isNotEmpty == true;
+            int.tryParse(registeredShirtNumber) != null &&
+            registeredPosition.isNotEmpty;
         final hasRequiredProfileData =
             hasDocument && (!hasPlayerRole || hasPlayerData);
         final completedByRole =
@@ -163,12 +173,6 @@ class ProfileScreen extends StatelessWidget {
             profile['profileComplete']?.toString().toLowerCase() == 'true' ||
             completedByRole[role] == true ||
             hasRequiredProfileData;
-        final profileReadyToEvaluate =
-            snapshot.connectionState == ConnectionState.active ||
-            snapshot.connectionState == ConnectionState.done;
-        if (profileReadyToEvaluate && !snapshot.hasError && !profileCompleted) {
-          return ProfileCompletionScreen(role: role);
-        }
         return Scaffold(
           appBar: AppBar(title: const Text('Perfil')),
           // La barra inferior se mantiene también en el perfil para que todos
@@ -232,10 +236,124 @@ class ProfileScreen extends StatelessWidget {
                     label: 'Correo electrónico',
                     value: currentEmail,
                   ),
+                  ProfileInformationItem(label: 'Teléfono', value: phone),
                 ],
               ),
-              const SizedBox(height: 12),
-              if (!isClubOnly)
+              if (hasCoachRole)
+                ProfileInformationSection(
+                  title: 'Ficha de entrenador',
+                  items: [
+                    ProfileInformationItem(
+                      label: 'Equipo o club',
+                      value: _firstNonEmpty([
+                        profile['teamName'],
+                        profile['clubName'],
+                        _registrationValue(
+                          profile,
+                          'coachRegistrations',
+                          'teamName',
+                        ),
+                        _registrationValue(
+                          profile,
+                          'coachRegistrations',
+                          'clubName',
+                        ),
+                      ]),
+                    ),
+                  ],
+                ),
+              if (hasRefereeRole)
+                ProfileInformationSection(
+                  title: 'Ficha de árbitro',
+                  items: [
+                    ProfileInformationItem(
+                      label: 'Acreditaciones',
+                      value: RefereeAccreditations.fromHighestLevel(
+                        _firstNonEmpty([
+                          profile['accreditation'],
+                          profile['nivel'],
+                          profile['category'],
+                        ]),
+                      ).join(' · '),
+                    ),
+                  ],
+                ),
+              if (hasPlayerRole)
+                ProfileInformationSection(
+                  title: 'Ficha de jugador',
+                  items: [
+                    ProfileInformationItem(
+                      label: 'Número de camiseta',
+                      value: _fieldValue(
+                        _firstNonEmpty([
+                          profile['shirtNumber'],
+                          _registrationValue(
+                            profile,
+                            'playerRegistrations',
+                            'shirtNumber',
+                          ),
+                        ]),
+                      ),
+                    ),
+                    ProfileInformationItem(
+                      label: 'Posición',
+                      value: _fieldValue(
+                        _firstNonEmpty([
+                          profile['position'],
+                          _registrationValue(
+                            profile,
+                            'playerRegistrations',
+                            'position',
+                          ),
+                        ]),
+                      ),
+                    ),
+                    ProfileInformationItem(
+                      label: 'Equipo',
+                      value: _firstNonEmpty([
+                        profile['teamName'],
+                        _registrationValue(
+                          profile,
+                          'playerRegistrations',
+                          'teamName',
+                        ),
+                      ]),
+                    ),
+                  ],
+                ),
+              if (hasRole('club')) ...[
+                ClubAccountProfileSection(
+                  clubId: profile['clubId']?.toString() ?? '',
+                ),
+              ],
+              if (!profileCompleted && !snapshot.hasError)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.info_outline),
+                    title: const Text('Perfil incompleto'),
+                    subtitle: const Text(
+                      'Puedes consultar la información disponible. Completa los datos pendientes para terminar tu perfil.',
+                    ),
+                    trailing: TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => ProfileCompletionScreen(role: role),
+                        ),
+                      ),
+                      child: const Text('Completar'),
+                    ),
+                  ),
+                ),
+              if (snapshot.hasError)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.error_outline),
+                    title: const Text('No se pudo cargar toda la información'),
+                    subtitle: Text('${snapshot.error}'),
+                  ),
+                ),
+              if (!isClubOnly) ...[
+                const SizedBox(height: 24),
                 Row(
                   children: [
                     Expanded(
@@ -259,46 +377,6 @@ class ProfileScreen extends StatelessWidget {
                     ),
                   ],
                 ),
-              if (hasCoachRole)
-                ProfileInformationSection(
-                  title: 'Ficha de entrenador',
-                  items: _roleItems(profile, [
-                    'coachName',
-                    'coachDocument',
-                    'coachEmail',
-                    'phone',
-                    'clubName',
-                    'teamName',
-                    'category',
-                  ], registrationsField: 'coachRegistrations'),
-                ),
-              if (hasRefereeRole)
-                ProfileInformationSection(
-                  title: 'Ficha de árbitro',
-                  items: _roleItems(refereeProfile, [
-                    'document',
-                    'accreditation',
-                    'category',
-                    'certifications',
-                    'experience',
-                    'specialty',
-                    'phone',
-                    'email',
-                  ]),
-                ),
-              if (hasPlayerRole)
-                ProfileInformationSection(
-                  title: 'Ficha de jugador',
-                  items: _roleItems(profile, [
-                    'shirtNumber',
-                    'position',
-                    'teamName',
-                  ], registrationsField: 'playerRegistrations'),
-                ),
-              if (hasRole('club')) ...[
-                ClubAccountProfileSection(
-                  clubId: profile['clubId']?.toString() ?? '',
-                ),
               ],
               const SizedBox(height: 24),
               OutlinedButton.icon(
@@ -314,101 +392,6 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  List<ProfileInformationItem> _roleItems(
-    Map<String, dynamic> profile,
-    List<String> fields, {
-    String? registrationsField,
-  }) => [
-    for (final field in fields)
-      ProfileInformationItem(
-        label: _fieldLabel(field),
-        value: _fieldValue(profile[field]),
-      ),
-    if (registrationsField != null)
-      ..._registrationItems(profile, registrationsField),
-  ];
-
-  List<ProfileInformationItem> _registrationItems(
-    Map<String, dynamic> profile,
-    String registrationsField,
-  ) {
-    final value = profile[registrationsField];
-    if (value is! Map || value.isEmpty) return const [];
-    final registrations =
-        value.entries
-            .where((entry) => entry.value is Map)
-            .map(
-              (entry) => MapEntry(
-                entry.key.toString(),
-                Map<String, dynamic>.from(entry.value as Map),
-              ),
-            )
-            .toList()
-          ..sort((first, second) {
-            final firstName = first.value['tournamentName']?.toString() ?? '';
-            final secondName = second.value['tournamentName']?.toString() ?? '';
-            return firstName.compareTo(secondName);
-          });
-    return [
-      for (final registration in registrations)
-        ProfileInformationItem(
-          label:
-              registration.value['tournamentName']
-                      ?.toString()
-                      .trim()
-                      .isNotEmpty ==
-                  true
-              ? registration.value['tournamentName'].toString()
-              : 'Inscripción ${registration.key}',
-          value:
-              [
-                    registration.value['teamName'],
-                    registration.value['name'],
-                    registration.value['clubName'],
-                    registration.value['category'],
-                    if (registration.value['shirtNumber'] != null)
-                      'Dorsal ${registration.value['shirtNumber']}',
-                    registration.value['position'],
-                    registration.value['coachEmail'],
-                    registration.value['coachPhone'],
-                  ]
-                  .map((item) => item?.toString().trim() ?? '')
-                  .where((item) => item.isNotEmpty)
-                  .join(' · '),
-        ),
-    ];
-  }
-
-  /// ES: Traduce nombres de campos Firestore a etiquetas legibles.
-  /// EN: Maps Firestore field names to readable profile labels.
-  String _fieldLabel(String field) {
-    const labels = {
-      'clubName': 'Nombre del club',
-      'clubEmail': 'Correo del club',
-      'representativeName': 'Representante',
-      'representativeDocument': 'Documento del representante',
-      'representativeEmail': 'Correo del representante',
-      'email': 'Correo de acceso',
-      'document': 'Número de documento',
-      'coachName': 'Entrenador',
-      'coachDocument': 'Documento del entrenador',
-      'coachEmail': 'Correo del entrenador',
-      'assistantName': 'Asistente',
-      'assistantDocument': 'Documento del asistente',
-      'assistantEmail': 'Correo del asistente',
-      'teamName': 'Equipo',
-      'category': 'Categoría',
-      'accreditation': 'Acreditación de árbitro',
-      'certifications': 'Certificaciones',
-      'experience': 'Experiencia',
-      'specialty': 'Especialidad',
-      'phone': 'Teléfono',
-      'shirtNumber': 'Número de camiseta',
-      'position': 'Posición',
-    };
-    return labels[field] ?? field;
-  }
-
   String _fieldValue(dynamic value) {
     if (value is Iterable) {
       final values = value
@@ -419,6 +402,28 @@ class ProfileScreen extends StatelessWidget {
     }
     final text = value?.toString().trim() ?? '';
     return text.isEmpty ? 'No registrado' : text;
+  }
+
+  String _firstNonEmpty(Iterable<dynamic> values) {
+    for (final value in values) {
+      final text = value?.toString().trim() ?? '';
+      if (text.isNotEmpty) return text;
+    }
+    return '';
+  }
+
+  String _registrationValue(
+    Map<String, dynamic> profile,
+    String registrationsField,
+    String valueField,
+  ) {
+    final registrations = profile[registrationsField];
+    if (registrations is! Map) return '';
+    return _firstNonEmpty(
+      registrations.values.whereType<Map>().map((record) {
+        return record[valueField];
+      }),
+    );
   }
 
   /// ES: Elige un nombre visible o usa el prefijo del correo como alternativa.

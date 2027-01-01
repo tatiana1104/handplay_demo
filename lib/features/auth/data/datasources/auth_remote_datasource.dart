@@ -47,6 +47,30 @@ class AuthRemoteDataSource {
     return roles.toList();
   }
 
+  Future<void> _rejectMergedAccount(String uid) async {
+    try {
+      final profile = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+      final mergedIntoUid = profile.data()?['mergedIntoUid']?.toString().trim();
+      if (mergedIntoUid == null ||
+          mergedIntoUid.isEmpty ||
+          mergedIntoUid == uid) {
+        return;
+      }
+
+      await _firebaseAuth.signOut();
+      throw ServerException(
+        'Esta cuenta fue unificada. Inicia sesión con la cuenta principal.',
+      );
+    } on FirebaseException catch (error) {
+      throw ServerException(
+        'No se pudo validar el estado de la cuenta (${error.code}).',
+      );
+    }
+  }
+
   /// ES: Inicia sesión con Firebase y traduce errores del SDK a excepciones del dominio.
   /// EN: Signs in through Firebase and maps SDK errors to domain exceptions.
   Future<fb.User> signInWithEmailPassword({
@@ -62,6 +86,7 @@ class AuthRemoteDataSource {
       if (user == null) {
         throw const ServerException('No se pudo iniciar sesión.');
       }
+      await _rejectMergedAccount(user.uid);
       return user;
     } on fb.FirebaseAuthException catch (e) {
       throw ServerException(mapFirebaseAuthError(e.code));
@@ -187,6 +212,7 @@ class AuthRemoteDataSource {
       if (user == null) {
         throw const ServerException('No se pudo iniciar sesión con Google.');
       }
+      await _rejectMergedAccount(user.uid);
       await _ensureUserProfile(user);
       return user;
     } on fb.FirebaseAuthException catch (e) {

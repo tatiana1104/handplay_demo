@@ -9,6 +9,7 @@ equipos, calendario y arbitraje, partido en vivo, y estadísticas.
 > casos de uso UC-01–UC-11): `Cancha-Documento-Consolidado.docx`.
 > Planificación técnica y backlog: `Seguimiento_de_item.docx`.
 > Registro histórico de cambios: `CHANGELOG.md`.
+> Historial de versiones Mayor.Menor.Parche y fechas: [`docs/versiones.md`](docs/versiones.md).
 
 La aplicación admite cuentas con varios roles. Las pantallas y reglas aplican permisos de acuerdo con la combinación de roles y los custom claims de Firebase Auth; las reglas de Firestore son la autorización final y no se sustituyen por controles de interfaz.
 
@@ -50,6 +51,11 @@ El documento `users/{uid}` es la fuente de datos del perfil multirol; conserva `
 ### Datos y permisos de Firestore
 
 - `users/{uid}` y `profile_directory/{profileId}` contienen información privada; su lectura se limita al propietario y a administración. El directorio no es una búsqueda pública por documento.
+- Las planillas pueden crear fichas de personas que todavía no tienen cuenta en `profile_directory/document_<documento>`. Son fichas válidas de plantilla, no cuentas de Firebase Auth, y deben conservarse.
+- En el plan gratuito Spark, el registro y el inicio de sesión no dependen de Cloud Functions. Desde la sección administrativa de árbitros se puede buscar por documento y unificar manualmente cuentas duplicadas y fichas de jugador con la cuenta elegida.
+- La unificación manual requiere permisos administrativos de Firestore, combina inscripciones y datos deportivos sin copiar correo o roles de otras cuentas, conserva las fuentes marcadas como migradas y no elimina cuentas de Firebase Authentication. El acceso a la app con una cuenta ya migrada se bloquea. Si se despliegan los triggers de Cloud Functions en un proyecto compatible, también se puede automatizar la sincronización de fichas.
+- La coincidencia normaliza espacios, puntuación y mayúsculas, y valida todos los campos de documento presentes. Un documento contradictorio no se enlaza. La sincronización automática importa datos de planilla, pero no concede roles de acceso: estos requieren el flujo de aprobación administrativa por documento.
+- `normalizedDocument` es una clave técnica para acelerar la coincidencia del backend; no reemplaza los campos de documento originales ni habilita búsquedas desde clientes. No se debe conceder lectura global de `users` o `profile_directory`.
 - El registro permite crear cuentas independientes de jugador o club. Para una cuenta de club, el primer dato solicitado es el correo oficial definido por la liga; el nombre del club y su representante se cargan del catálogo y los gestiona el administrador. El perfil recibe el rol `club`, sin permisos administrativos.
 - Si no existe un club del administrador de liga con ese correo, el registro de club no continúa. Una coincidencia única enlaza los datos existentes al perfil sin duplicar ni modificar el catálogo.
 - El perfil de club muestra en vivo los datos oficiales y un resumen de sus planillas por torneo. Desde «Ver planillas» puede consultar el detalle y editar/re-enviar las pendientes o rechazadas.
@@ -139,6 +145,7 @@ Las dependencias apuntan hacia el dominio: `presentation` consume casos de uso, 
 
 El detalle de cada sprint se mantiene en su documento correspondiente para evitar duplicación y conservar una documentación completa:
 
+- [`docs/manual-usuario.md`](docs/manual-usuario.md) — guía práctica de acceso, perfiles, torneos, clubes, partidos y vinculación manual de fichas.
 - [`docs/sprint-1-configuracion.md`](docs/sprint-1-configuracion.md) — configuración inicial, Firebase, autenticación y arquitectura.
 - [`docs/sprint-2-torneos-inscripciones.md`](docs/sprint-2-torneos-inscripciones.md) — torneos, inscripciones, perfiles y aprobaciones.
 - [`docs/sprint-3-arbitros-calendario.md`](docs/sprint-3-arbitros-calendario.md) — árbitros, oficiales, calendario y partidos.
@@ -154,6 +161,7 @@ Los documentos explican el objetivo, las actividades, la implementación, el res
 - [`docs/diagrama-base-datos.md`](docs/diagrama-base-datos.md) — modelo lógico de Firestore y relaciones principales.
 - [`docs/diagramas-flujos.md`](docs/diagramas-flujos.md) — autenticación, inscripción, fases y partido en vivo.
 - [`docs/diagrama-roles-permisos.md`](docs/diagrama-roles-permisos.md) — roles, capacidades y matriz de autorización.
+- [`docs/versiones.md`](docs/versiones.md) — versiones Mayor.Menor.Parche, fechas de release y convención de build.
 
 Los diagramas están escritos en Mermaid dentro de Markdown para que se rendericen en GitHub y otros visores compatibles.
 

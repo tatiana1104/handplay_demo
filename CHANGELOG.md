@@ -4,6 +4,20 @@ Registro de cambios del proyecto **handplay**. Este documento resume la evoluci�
 
 ## [Unreleased]
 
+### Interfaz
+
+- La búsqueda de usuario por documento en el formulario de árbitro ahora se ejecuta desde la lupa dentro del campo.
+
+### Vinculación de personas de planilla con cuentas
+
+- Se documentó que `profile_directory/document_<documento>` es una ficha válida de planilla incluso cuando la persona todavía no tiene cuenta; no debe tratarse como una cuenta Auth ni eliminarse por ese ID.
+- En el plan Spark, el registro y el inicio de sesión no llaman a Cloud Functions. La administración puede buscar por documento y seleccionar manualmente la cuenta destino y las fuentes de datos.
+- La unificación manual combina los campos del perfil y las inscripciones, mantiene el correo y los roles de la cuenta destino, marca las cuentas antiguas con `mergedIntoUid`/`mergedAt` y las fichas con `linkedUid`/`linkedAt`, sin borrar los registros originales ni las cuentas Auth.
+- No se trasladan roles desde las fuentes ni se modifican aprobaciones `approvedUid`; una ficha aprobada para otra cuenta no se puede reasignar desde esta herramienta.
+- Si se despliegan Cloud Functions en un proyecto compatible con ese servicio, los triggers pueden realizar sincronización automática además del flujo manual.
+- La normalización admite diferencias de espacios, puntuación y mayúsculas; documentos contradictorios no se vinculan. La importación de datos no otorga roles: el permiso de cada rol sigue sujeto a aprobación administrativa.
+- `normalizedDocument` se usa como índice técnico interno y no modifica las reglas de privacidad de `users` ni `profile_directory`.
+
 ### Inscripciones y perfiles
 
 - Se habilitó la inscripción pública y para entrenadores.

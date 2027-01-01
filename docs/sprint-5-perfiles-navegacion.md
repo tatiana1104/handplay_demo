@@ -38,9 +38,20 @@ La aplicación mantiene una identidad coherente por persona, soporta varios role
 ## Flujo de identidad
 
 ```text
-Cuenta Firebase Auth → perfil privado Firestore asociado al UID
-→ combinación de roles → rutas y capacidades disponibles
+Ficha de planilla por documento → cuenta Firebase Auth asociada al UID
+→ sincronización de datos deportivos → aprobación administrativa de roles
+→ rutas y capacidades disponibles
 ```
+
+### Vinculación de fichas de planilla
+
+Las inscripciones pueden crear en `profile_directory` una ficha `document_<documento>` para una persona sin cuenta. Esa ficha representa información deportiva de la planilla, no una identidad de Firebase Auth; debe mantenerse aunque todavía no exista `users/{uid}`.
+
+En el plan gratuito Spark, el registro e inicio de sesión funcionan sin Cloud Functions. Después de crear la cuenta, un administrador busca el documento desde la sección Árbitros, selecciona la cuenta destino y marca las cuentas antiguas o fichas de planilla que desea unificar. Los datos se copian en una transacción de Firestore; las fuentes se conservan con marcas `mergedIntoUid`/`mergedAt` o `linkedUid`/`linkedAt`.
+
+La herramienta no copia correos ni roles de otras cuentas y no cambia `approvedUid`. Las fichas con aprobación de rol para otra cuenta no se reasignan desde este flujo. Una cuenta Auth temporal no se elimina ni deshabilita, pero el inicio de sesión dentro de la app se bloquea cuando su perfil tiene `mergedIntoUid`; la administración debe verificar la cuenta destino antes de confirmar la unificación.
+
+La sincronización automática mediante Cloud Functions permanece disponible solo si el proyecto puede desplegar esas funciones. La coincidencia normaliza espacios, puntuación y mayúsculas, valida todos los campos documentales y no habilita lecturas públicas de `users` ni `profile_directory`.
 
 ## Decisiones técnicas
 
@@ -48,6 +59,8 @@ Cuenta Firebase Auth → perfil privado Firestore asociado al UID
 - Una cuenta puede combinar roles deportivos y administrativos sin perder las capacidades de administración.
 - Los roles base de Firestore no se añaden como roles del usuario cuando existen roles guardados en el perfil; así una cuenta de club no recibe accidentalmente el rol de jugador.
 - `users` y `profile_directory` son privados; no se deben habilitar lecturas globales para resolver búsquedas por documento.
+- Los documentos `profile_directory/document_<documento>` creados por planillas son fichas legítimas aunque aún no exista una cuenta; nunca deben usarse como UID de `users`.
+- La vinculación automática copia datos de planilla con coincidencia normalizada y conserva registros existentes. Los roles que habilitan permisos siguen sujetos a aprobación administrativa.
 - Los datos deportivos públicos se leen desde `public_teams`, una proyección separada de las inscripciones privadas.
 - El detalle de clubes obtiene la lista pública de torneos y consulta la subcolección `public_teams` de cada torneo; no depende de la regla recursiva para consultas `collectionGroup`.
 - Si falla la carga de equipos, los datos del club y su personal permanecen visibles; el error y la opción de reintento quedan limitados a la sección de equipos.
